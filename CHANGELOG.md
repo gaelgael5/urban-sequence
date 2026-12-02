@@ -6,6 +6,23 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Import et export Mermaid (epic « Import / export ») :
+
+- **`importMermaid(text)` → `{ warnings }`** : charge un diagramme
+  écrit ailleurs (Mermaid Live, documentation, IA) — l'annexe
+  repart de zéro, les identifiants manquants sont **écrits tout de
+  suite**, et le résultat liste les lignes conservées telles
+  quelles (non éditables au dessin) et les identifiants en double.
+  Un texte qui n'est pas un `sequenceDiagram` lève `NOT_SEQUENCE`
+  sans remplacer le diagramme courant. Fonctionne aussi sur un
+  élément vierge ; refusé en `readonly`.
+- **`exportMermaid({ withIds })`** : le Mermaid courant ;
+  `withIds: false` retire les commentaires `%% @id` pour coller le
+  diagramme dans un outil tiers — export sans identifiants puis
+  import : même dessin, nouveaux identifiants.
+- Démonstration : panneau « Importer Mermaid… » (avec la liste des
+  avertissements) et téléchargement « .mmd sans ids ».
+
 Numérotation automatique et lecture seule (epic « Édition au
 dessin ») :
 

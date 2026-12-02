@@ -39,9 +39,22 @@
           <span class="sep">Télécharger :</span>
           <button id="dl-mmd">.mmd</button>
           <button id="dl-yaml">.extend.yaml</button>
+          <button id="export-sans-ids">.mmd sans ids</button>
+          <span class="sep">Import :</span>
+          <button id="importer">Importer Mermaid…</button>
           <button id="renommer" title="update → urban-sequence-change">Renommer le 1er message</button>
         </div>
         <div id="messages" class="messages" aria-live="polite"></div>
+        <div id="panneau-import" class="fiche" hidden>
+          <strong>Importer un Mermaid venu d'ailleurs</strong>
+          <textarea id="import-texte" rows="6" spellcheck="false"
+            placeholder="sequenceDiagram&#10;  A->>B: bonjour"></textarea>
+          <div class="actions">
+            <button type="button" id="import-charger">Charger</button>
+            <button type="button" id="import-fermer">Fermer</button>
+          </div>
+          <div id="import-avertissements" class="messages"></div>
+        </div>
         <label class="case"><input id="toolbox-hote" type="checkbox">
           Boîte à outils de l'hôte (toolbox="none" + méthodes
           insert*)</label>

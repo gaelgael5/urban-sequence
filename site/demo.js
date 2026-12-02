@@ -134,6 +134,41 @@ export async function wire(mod, { fixturesBase }) {
       extendToYaml(editor.getSource().extend), 'text/yaml');
   });
 
+  // Import / export Mermaid (contrat : importMermaid, exportMermaid)
+  document.getElementById('export-sans-ids')
+    .addEventListener('click', () => {
+      download(currentName + '-sans-ids.mmd',
+        editor.exportMermaid({ withIds: false }), 'text/plain');
+    });
+  const importPanel = document.getElementById('panneau-import');
+  const importWarnings =
+    document.getElementById('import-avertissements');
+  document.getElementById('importer').addEventListener('click', () => {
+    importPanel.hidden = !importPanel.hidden;
+  });
+  document.getElementById('import-fermer')
+    .addEventListener('click', () => {
+      importPanel.hidden = true;
+    });
+  document.getElementById('import-charger')
+    .addEventListener('click', () => {
+      importWarnings.textContent = '';
+      try {
+        const { warnings } = editor.importMermaid(
+          document.getElementById('import-texte').value);
+        currentName = 'import';
+        for (const warning of warnings) {
+          const line = document.createElement('div');
+          line.textContent = warning.message;
+          importWarnings.appendChild(line);
+        }
+        refresh();
+      } catch (error) {
+        importWarnings.textContent =
+          '[' + (error.code ?? 'erreur') + '] ' + error.message;
+      }
+    });
+
   // Boîte à outils de l'hôte (critère du ticket insertion) :
   // toolbox="none" masque celle du composant, l'hôte branche la
   // sienne sur les méthodes insert*.

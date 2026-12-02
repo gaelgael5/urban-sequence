@@ -1340,6 +1340,87 @@ export class UrbanSequenceElement extends HTMLElement {
 
   // ------------------------------------------- insertion / suppression
 
+  /**
+   * Importe un Mermaid écrit ailleurs (contrat : importMermaid) →
+   * `{ warnings }`. Différences avec setSource : l'annexe repart de
+   * zéro, les identifiants manquants sont écrits tout de suite (le
+   * diagramme importé est considéré comme modifié), et le résultat
+   * liste ce qui n'est pas éditable au dessin (lignes inconnues
+   * conservées). Un texte qui n'est pas un sequenceDiagram lève
+   * `NOT_SEQUENCE` sans remplacer le diagramme courant.
+   */
+  importMermaid(text: string): {
+    warnings: Array<{ message: string; code?: string; line?: number }>;
+  } {
+    // valable aussi sur un élément vierge : seul readonly bloque
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY', 'import demandé alors que readonly');
+      this.#emitError({ code: error.code, message: error.message });
+      throw error;
+    }
+    const parsed = parseSequence(text);
+    if (!parsed.ok) {
+      const error = new UrbanSequenceError(
+        parsed.error.code, parsed.error.message,
+        { line: parsed.error.line });
+      this.#emitError({
+        code: parsed.error.code,
+        message: parsed.error.message,
+        line: parsed.error.line
+      });
+      throw error;
+    }
+    const doc = new SequenceDocument(parsed, emptyExtend());
+    doc.touch(); // les identifiants manquants s'écrivent tout de suite
+    this.#doc = doc;
+    this.#rawMermaid = text;
+    this.#rawExtend = emptyExtend();
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#emittedOrphans = new Set();
+    this.#selection = [];
+    this.#anchor = null;
+    this.#propsWindow = null;
+    this.#refreshDiagram();
+    this.#emitWarnings(parsed);
+    this.#emitChange();
+
+    const warnings: Array<{
+      message: string; code?: string; line?: number;
+    }> = parsed.warnings.map((warning) => ({
+      message: warning.message,
+      code: warning.code,
+      line: warning.line
+    }));
+    const collectUnknown = (rows: ReturnType<
+      SequenceDocument['getRenderModel']>['rows']) => {
+      for (const row of rows) {
+        if (row.kind === 'unknown') {
+          warnings.push({
+            message: 'ligne conservée telle quelle, non éditable au '
+              + `dessin : « ${ row.text } »`
+          });
+        } else if (row.kind === 'block') {
+          for (const branch of row.branches) {
+            collectUnknown(branch.rows);
+          }
+        }
+      }
+    };
+    collectUnknown(doc.getRenderModel().rows);
+    return { warnings };
+  }
+
+  /** → le Mermaid courant (contrat : exportMermaid) ;
+   * `withIds: false` retire les commentaires « %% @id ». */
+  exportMermaid(options: { withIds?: boolean } = {}): string {
+    if (this.#doc === null) {
+      return this.#rawMermaid;
+    }
+    return this.#doc.exportMermaid(options.withIds ?? true);
+  }
+
   /** Active, règle ou retire la numérotation automatique (contrat :
    * setAutonumber) : false | true | { start, step }. */
   setAutonumber(value: false | true | { start: number; step: number }):

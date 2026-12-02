@@ -26,7 +26,7 @@ import type {
 } from '../contract/types.ts';
 import { UrbanSequenceError } from '../errors.ts';
 import { cloneExtend } from './extend.ts';
-import { generateId } from './ids.ts';
+import { generateId, ID_COMMENT_RE } from './ids.ts';
 import type {
   ArrowToken,
   AutonumberNode,
@@ -198,6 +198,26 @@ export class SequenceDocument {
     const out: string[] = [];
     this.#emitNodes(this.#nodes, out);
     return out.join('\n') + (this.#trailingNewline ? '\n' : '');
+  }
+
+  /** Marque le document modifié : les identifiants générés seront
+   * écrits à la prochaine réécriture (import : « les identifiants
+   * manquants sont écrits tout de suite »). */
+  touch(): void {
+    this.#modified = true;
+  }
+
+  /** Le Mermaid courant, avec ou sans les commentaires « %% @id »
+   * (contrat : exportMermaid — withIds=false pour coller le
+   * diagramme dans un outil tiers). */
+  exportMermaid(withIds = true): string {
+    const text = this.write();
+    if (withIds) {
+      return text;
+    }
+    return text.split('\n')
+      .filter((line) => !ID_COMMENT_RE.test(line))
+      .join('\n');
   }
 
   #emitIdTag(idTag: IdTag, indent: string, out: string[]): void {

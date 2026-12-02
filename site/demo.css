@@ -146,6 +146,17 @@ main {
   border-radius: 4px;
 }
 
+.fiche textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: 12px/1.5 var(--mono);
+  margin: 6px 0;
+}
+
+.fiche .messages {
+  padding: 4px 0 0;
+}
+
 .fiche pre {
   max-height: 180px;
   overflow: auto;
