@@ -145,12 +145,15 @@ describe('encadrement', () => {
       .toEqual([ 'm-7f3a', 'm-91c2', 'm-0b44' ]);
   });
 
-  it('la barre Encadrer apparaît et se grise selon la contiguïté', async () => {
+  it('la barre Encadrer s’active et se grise selon la contiguïté', async () => {
     await load(exemple);
-    click(group('m-7f3a'));
+    // présente mais grisée tant que rien n'est sélectionné
     const bar = await until(() => element.shadowRoot
       .querySelector('.us-wrap-bar'));
-    expect(bar.querySelector('button').disabled).toBe(false);
+    expect(bar.querySelector('button').disabled).toBe(true);
+    click(group('m-7f3a'));
+    await until(() => !element.shadowRoot
+      .querySelector('.us-wrap-bar button').disabled);
 
     // ajout d'un élément d'un autre niveau : grisée
     click(group('m-0b44'), { ctrlKey: true });

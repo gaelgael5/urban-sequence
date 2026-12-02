@@ -35,6 +35,11 @@ import { renderSvg } from '../render/svg.ts';
 /** Délai avant d'appliquer le texte tapé dans la vue source. */
 const APPLY_DELAY_MS = 200;
 
+/** Marge à gauche du dessin où se placent les boutons ▲ ▼ de
+ * déplacement d'un bloc de premier niveau (les deux boutons côte à
+ * côte font ~40 px, le dessin a déjà sa propre marge de 16 px). */
+const MOVE_GUTTER = 32;
+
 /* Styles internes du composant : dans le Shadow DOM, jamais dans la
  * page hôte. Le thème passe par les variables --urban-sequence-*
  * posées sur l'élément (voir src/render/palette.ts). */
@@ -57,9 +62,9 @@ const COMPONENT_CSS = `
     -apple-system, 'Segoe UI', Roboto, sans-serif);
 }
 .urban-sequence-container.us-has-diagram {
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: flex-start;
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--urban-sequence-border, #b9c7cc);
   background: var(--urban-sequence-surface, #ffffff);
 }
@@ -70,12 +75,41 @@ const COMPONENT_CSS = `
   border: 1px solid var(--urban-sequence-border, #b9c7cc);
   background: var(--urban-sequence-surface, #ffffff);
 }
+/* Barre d'édition en haut (dans le flux, jamais par-dessus le
+ * dessin), puis zone de défilement du dessin. */
 .urban-sequence-diagram-wrap {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   outline: none;
+}
+.urban-sequence-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.urban-sequence-diagram-zone {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+}
+.us-editbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--urban-sequence-border, #b9c7cc);
+  background: var(--urban-sequence-surface, #ffffff);
+  font-size: 12px;
+}
+/* marge gauche réservée aux boutons ▲ ▼ : ils ne recouvrent pas le
+ * dessin (MOVE_GUTTER) */
+.urban-sequence-diagram {
+  padding-left: ${ MOVE_GUTTER }px;
 }
 .urban-sequence-diagram svg {
   display: block;
@@ -208,18 +242,9 @@ const COMPONENT_CSS = `
   color: var(--urban-sequence-text, #13232e);
 }
 .us-toolbox {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 4;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px;
-  background: var(--urban-sequence-surface, #ffffff);
-  border: 1px solid var(--urban-sequence-border, #b9c7cc);
-  border-radius: 6px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .us-toolbox button {
   font: inherit;
@@ -263,6 +288,20 @@ const COMPONENT_CSS = `
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
   font-size: 12px;
 }
+/* Dans la barre d'édition : ni flottante ni encadrée, poussée à
+ * droite. Sans boîte à outils (toolbox="none"), elle reste flottante
+ * pour ne pas décaler le dessin à chaque sélection. */
+.us-editbar .us-wrap-bar {
+  position: static;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.us-editbar .us-insert-hint {
+  position: static;
+  transform: none;
+}
 .us-wrap-bar select,
 .us-wrap-bar input,
 .us-wrap-bar button {
@@ -275,6 +314,10 @@ const COMPONENT_CSS = `
 }
 .us-wrap-bar input {
   width: 110px;
+}
+.us-wrap-bar select:disabled,
+.us-wrap-bar input:disabled {
+  opacity: 0.5;
 }
 .us-wrap-bar button {
   cursor: pointer;
@@ -314,11 +357,13 @@ const COMPONENT_CSS = `
   opacity: 0.4;
   cursor: default;
 }
+/* côte à côte, centrés sur la ligne de l'élément : peu de hauteur,
+ * ils ne débordent pas sur l'élément voisin */
 .us-move-controls {
   position: absolute;
   z-index: 4;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 2px;
 }
 .us-move-controls button {
@@ -570,24 +615,29 @@ function WrapBar(props: {
 }) {
   const [ type, setType ] = React.useState('alt');
   const [ label, setLabel ] = React.useState('');
+  // sans sélection (barre d'édition) : présente mais grisée, pour que
+  // le dessin ne se décale pas à la première sélection
+  const empty = props.count === 0;
   return (
     <div className="us-wrap-bar"
       onClick={(event) => event.stopPropagation()}>
       <span>Encadrer ({props.count})</span>
-      <select value={type} aria-label="Type de bloc"
+      <select value={type} aria-label="Type de bloc" disabled={empty}
         onChange={(event) => setType(event.target.value)}>
         {WRAP_CHOICES.map(([ value, name ]) =>
           <option key={value} value={value}>{name}</option>)}
       </select>
       <input value={label} placeholder="libellé (condition)"
-        aria-label="Libellé du bloc"
+        aria-label="Libellé du bloc" disabled={empty}
         onChange={(event) => setLabel(event.target.value)} />
       <button type="button" disabled={!props.canWrap}
-        title={props.canWrap
-          ? 'Encadrer la sélection'
-          : 'Sélection non continue ou de niveaux différents'}
+        title={empty
+          ? 'Sélectionnez les éléments à encadrer'
+          : (props.canWrap
+            ? 'Encadrer la sélection'
+            : 'Sélection non continue ou de niveaux différents')}
         onClick={() => props.onWrap(type, label)}>Encadrer</button>
-      {!props.canWrap
+      {!props.canWrap && !empty
         && <span className="us-wrap-warn">non contiguë</span>}
     </div>
   );
@@ -879,66 +929,79 @@ function View(props: {
     );
   }
   if (state.kind === 'diagram') {
+    // barre Encadrer et consigne d'insertion : dans la barre d'édition
+    // quand la boîte à outils est affichée, flottantes sinon
+    const wrapBar = props.wrapBar === null ? null : (
+      <WrapBar
+        count={props.wrapBar.count}
+        canWrap={props.wrapBar.canWrap}
+        onWrap={props.onWrap}
+      />
+    );
+    const insertHint = props.insertHint === null ? null : (
+      <div className="us-insert-hint">{props.insertHint}</div>
+    );
     return (
       <div className="urban-sequence-diagram-wrap" tabIndex={0}
         onKeyDown={props.onDiagramKeyDown}>
-        {props.sourceError !== null
-          && <ErrorBanner error={props.sourceError} />}
-        <div className="urban-sequence-diagram-zone"
-          style={{ position: 'relative' }}
-          onClick={props.onDiagramClick}>
-          <div
-            className="urban-sequence-diagram"
-            dangerouslySetInnerHTML={{ __html: state.svg }}
-          />
-          {props.moveControls !== null && (
-            <MoveControls
-              x={props.moveControls.x}
-              y={props.moveControls.y}
-              canUp={props.moveControls.canUp}
-              canDown={props.moveControls.canDown}
-              onMove={props.onMove}
-              onHover={props.onMoveHover}
-            />
-          )}
-          {props.moveHint !== null && (
-            <div className="us-move-hint"
-              style={{ top: props.moveHint }} />
-          )}
-          {props.wrapBar !== null && (
-            <WrapBar
-              count={props.wrapBar.count}
-              canWrap={props.wrapBar.canWrap}
-              onWrap={props.onWrap}
-            />
-          )}
-          {props.toolbox !== null && (
+        {props.toolbox !== null && (
+          // barre d'édition dans le flux : elle ne recouvre jamais
+          // le dessin et ne défile pas avec lui
+          <div className="us-editbar">
             <Toolbox
               canWrapSelection={props.toolbox.canWrapSelection}
               autonumberOn={props.toolbox.autonumberOn}
               onAction={props.onToolbox}
             />
-          )}
-          {props.insertHint !== null && (
-            <div className="us-insert-hint">{props.insertHint}</div>
-          )}
-          {props.propsWindow !== null && props.windowItem !== null && (
-            <PropertyWindow
-              item={props.windowItem}
-              participants={props.participants}
-              declared={props.declared}
-              readOnly={props.readOnly}
-              x={props.propsWindow.x}
-              y={props.propsWindow.y}
-              textEditor={props.textEditor}
-              onApply={props.onApply}
-              onDescription={props.onDescription}
-              onUnwrap={props.onUnwrap}
-              onAddBranch={props.onAddBranch}
-              onRemoveBranch={props.onRemoveBranch}
-              onClose={props.onCloseWindow}
+            {insertHint}
+            {wrapBar ?? (
+              <WrapBar count={0} canWrap={false} onWrap={props.onWrap} />
+            )}
+          </div>
+        )}
+        {props.sourceError !== null
+          && <ErrorBanner error={props.sourceError} />}
+        <div className="urban-sequence-scroll">
+          <div className="urban-sequence-diagram-zone"
+            onClick={props.onDiagramClick}>
+            <div
+              className="urban-sequence-diagram"
+              dangerouslySetInnerHTML={{ __html: state.svg }}
             />
-          )}
+            {props.moveControls !== null && (
+              <MoveControls
+                x={props.moveControls.x}
+                y={props.moveControls.y}
+                canUp={props.moveControls.canUp}
+                canDown={props.moveControls.canDown}
+                onMove={props.onMove}
+                onHover={props.onMoveHover}
+              />
+            )}
+            {props.moveHint !== null && (
+              <div className="us-move-hint"
+                style={{ top: props.moveHint }} />
+            )}
+            {props.toolbox === null && wrapBar}
+            {props.toolbox === null && insertHint}
+            {props.propsWindow !== null && props.windowItem !== null && (
+              <PropertyWindow
+                item={props.windowItem}
+                participants={props.participants}
+                declared={props.declared}
+                readOnly={props.readOnly}
+                x={props.propsWindow.x}
+                y={props.propsWindow.y}
+                textEditor={props.textEditor}
+                onApply={props.onApply}
+                onDescription={props.onDescription}
+                onUnwrap={props.onUnwrap}
+                onAddBranch={props.onAddBranch}
+                onRemoveBranch={props.onRemoveBranch}
+                onClose={props.onCloseWindow}
+              />
+            )}
+          </div>
         </div>
       </div>
     );
@@ -1226,8 +1289,10 @@ export class UrbanSequenceElement extends HTMLElement {
       return null; // participant ou introuvable
     }
     return {
-      x: Math.max(2, anchor.x - 30),
-      y: Math.max(2, anchor.y - 12),
+      // à gauche de l'élément, dans la marge réservée : le dessin est
+      // décalé de MOVE_GUTTER dans la zone
+      x: Math.max(2, anchor.x + MOVE_GUTTER - 44),
+      y: Math.max(2, anchor.y - 9),
       canUp: this.#doc.planMove(id, -1) !== null,
       canDown: this.#doc.planMove(id, 1) !== null
     };

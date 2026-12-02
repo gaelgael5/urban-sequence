@@ -88,35 +88,65 @@ server.listen(0, async () => {
     check('l’annexe est exposée (getSource().extend)',
       (await textOf('source-annexe')).includes('"version": 1'));
 
-    // sélection : clic sur une flèche → fenêtre intégrée
-    await page.evaluate(() => {
+    const clickItem = (id) => page.evaluate((target) => {
       document.getElementById('editeur').shadowRoot
-        .querySelector('g[data-item-id="m-7f3a"]')
+        .querySelector(`g[data-item-id="${ target }"]`)
         .dispatchEvent(new MouseEvent('click', {
           bubbles: true, composed: true, cancelable: true
         }));
-    });
-    await page.waitForFunction(() => Boolean(
-      document.getElementById('editeur').shadowRoot
-        .querySelector('.urban-sequence-props')));
-    check('le clic sélectionne et ouvre la fenêtre de propriétés', true);
+    }, id);
 
-    // hôte factice : preventDefault + fiche maison
-    await page.click('#hote-factice');
-    await page.evaluate(() => {
-      document.getElementById('editeur').shadowRoot
-        .querySelector('g[data-item-id="m-91c2"]')
-        .dispatchEvent(new MouseEvent('click', {
-          bubbles: true, composed: true, cancelable: true
-        }));
-    });
+    // la boîte à outils ne recouvre pas le dessin
+    check('la boîte à outils est au-dessus du dessin, sans le recouvrir',
+      await page.evaluate(() => {
+        const root = document.getElementById('editeur').shadowRoot;
+        const bar = root.querySelector('.us-editbar')
+          .getBoundingClientRect();
+        const svg = root.querySelector('svg').getBoundingClientRect();
+        return bar.bottom <= svg.top + 1;
+      }));
+
+    // sélection : grille de l'hôte dans l'onglet Propriétés
+    // (preventDefault → pas de fenêtre intégrée sur le dessin)
+    await clickItem('m-7f3a');
     await page.waitForFunction(() =>
-      !document.getElementById('fiche-hote').hidden);
-    check('l’hôte factice remplace la fenêtre intégrée',
+      !document.querySelector('[data-panneau="proprietes"]').hidden
+      && (document.getElementById('grille').textContent ?? '')
+        .includes('Message'));
+    check('le clic ouvre l’onglet Propriétés avec la grille de l’hôte',
       await page.evaluate(() =>
         !document.getElementById('editeur').shadowRoot
           .querySelector('.urban-sequence-props')));
-    await page.click('#hote-factice');
+
+    // la grille modifie par apply() : le Mermaid suit
+    await page.evaluate(() => {
+      const input = [ ...document.querySelectorAll('#grille input') ]
+        .find((node) => node.value === 'Créer la commande');
+      input.value = 'Passer la commande';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() =>
+      (document.getElementById('source-mermaid')
+        ?.textContent ?? '').includes('C->>A: Passer la commande'));
+    check('la grille modifie le diagramme par apply()', true);
+    await page.evaluate(() => {
+      const input = [ ...document.querySelectorAll('#grille input') ]
+        .find((node) => node.value === 'Passer la commande');
+      input.value = 'Créer la commande';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() =>
+      (document.getElementById('source-mermaid')
+        ?.textContent ?? '').includes('C->>A: Créer la commande'));
+
+    // fenêtre intégrée : l'hôte sans grille n'appelle pas preventDefault
+    await page.click('#fenetre-integree');
+    await clickItem('m-91c2');
+    await page.waitForFunction(() => Boolean(
+      document.getElementById('editeur').shadowRoot
+        .querySelector('.urban-sequence-props')));
+    check('case cochée : la fenêtre intégrée du composant s’affiche', true);
+    await page.click('#fenetre-integree');
 
     // update → urban-sequence-change → panneaux rafraîchis
     await page.click('#renommer');

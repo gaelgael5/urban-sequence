@@ -41,6 +41,244 @@ function download(name, text, type) {
   URL.revokeObjectURL(url);
 }
 
+/* ------------------------------------------------------------------
+ * Grille de propriétés de l'hôte (onglet « Propriétés »). Elle ne lit
+ * que la surface du contrat : les Items de urban-sequence-select et
+ * de getSelection(), et modifie par apply(id, patch).
+ * ---------------------------------------------------------------- */
+
+const KIND_LABELS = {
+  participant: 'Participant',
+  message: 'Message',
+  note: 'Note',
+  block: 'Bloc'
+};
+const PARTICIPANT_TYPES = [
+  [ 'participant', 'Participant' ],
+  [ 'actor', 'Acteur' ]
+];
+const ARROWS = [
+  [ 'solid-arrow', 'Plein, flèche (->>)' ],
+  [ 'dotted-arrow', 'Pointillé, flèche (-->>)' ],
+  [ 'solid', 'Plein, sans pointe (->)' ],
+  [ 'dotted', 'Pointillé, sans pointe (-->)' ],
+  [ 'solid-cross', 'Plein, croix (-x)' ],
+  [ 'dotted-cross', 'Pointillé, croix (--x)' ],
+  [ 'solid-async', 'Plein, asynchrone (-))' ],
+  [ 'dotted-async', 'Pointillé, asynchrone (--))' ]
+];
+const NOTE_POSITIONS = [
+  [ 'over', 'Au-dessus' ],
+  [ 'left', 'À gauche' ],
+  [ 'right', 'À droite' ]
+];
+const BLOCK_TYPES = [
+  [ 'alt', 'Si / Sinon' ],
+  [ 'opt', 'Optionnel' ],
+  [ 'loop', 'Boucle' ],
+  [ 'par', 'Parallèle' ],
+  [ 'critical', 'Critique' ],
+  [ 'break', 'Interruption' ],
+  [ 'rect', 'Zone' ]
+];
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+function createPropertyGrid(root) {
+  let current = null; // { id, signature }
+  let apply = null;
+  let fields = []; // { control, sync(item) } — valeurs à resynchroniser
+  let fieldCount = 0;
+
+  const message = (text) => {
+    current = null;
+    fields = [];
+    root.replaceChildren(el('p', { className: 'grille-vide' }, text));
+  };
+
+  const signature = (item, participants) => [
+    item.id, item.kind, item.branches?.length ?? 0,
+    participants.map((participant) => participant.id).join(',')
+  ].join('|');
+
+  const build = (item, editor) => {
+    const participants = editor.getModel().participants;
+    const readOnly = editor.readonly;
+    current = { id: item.id, signature: signature(item, participants) };
+    fields = [];
+    const rows = el('div', { className: 'grille-lignes' });
+    const error = el('div', { className: 'grille-erreur' });
+
+    const commit = (patch) => {
+      error.textContent = '';
+      try {
+        apply(item.id, patch);
+      } catch (failure) {
+        error.textContent = '[' + (failure.code ?? 'erreur') + '] '
+          + failure.message;
+        refreshValues(editor);
+      }
+    };
+    const row = (label, control) => {
+      const id = 'grille-champ-' + (++fieldCount);
+      control.id = id;
+      rows.append(el('label', { htmlFor: id }, label), control);
+      return control;
+    };
+    const text = (label, read, toPatch, { multiline = false } = {}) => {
+      const control = multiline
+        ? el('textarea', { rows: 3 })
+        : el('input', { type: 'text' });
+      control.disabled = readOnly;
+      control.value = read(item);
+      control.addEventListener('change',
+        () => commit(toPatch(control.value)));
+      fields.push({ control, sync: (it) => { control.value = read(it); } });
+      return row(label, control);
+    };
+    const choice = (label, options, read, toPatch) => {
+      const control = el('select', {},
+        ...options.map(([ value, name ]) =>
+          el('option', { value }, name)));
+      control.disabled = readOnly;
+      control.value = read(item);
+      control.addEventListener('change',
+        () => commit(toPatch(control.value)));
+      fields.push({ control, sync: (it) => { control.value = read(it); } });
+      return row(label, control);
+    };
+    const fixed = (label, value) =>
+      row(label, el('code', { className: 'grille-fixe' }, value));
+    const participantOptions = participants.map((participant) =>
+      [ participant.id, participant.label + ' (' + participant.id + ')' ]);
+
+    fixed('Identifiant', item.id);
+    if (item.kind === 'participant') {
+      text('Libellé', (it) => it.label, (label) => ({ label }));
+      choice('Type', PARTICIPANT_TYPES,
+        (it) => it.type, (type) => ({ type }));
+    } else if (item.kind === 'message') {
+      if (item.number !== null) {
+        fixed('N° (auto)', String(item.number));
+      }
+      choice('Émetteur', participantOptions,
+        (it) => it.from, (from) => ({ from }));
+      choice('Destinataire', participantOptions,
+        (it) => it.to, (to) => ({ to }));
+      choice('Flèche', ARROWS, (it) => it.arrow, (arrow) => ({ arrow }));
+      text('Libellé', (it) => it.label, (label) => ({ label }));
+    } else if (item.kind === 'note') {
+      choice('Position', NOTE_POSITIONS,
+        (it) => it.position, (position) => ({ position }));
+      const boxes = el('div', { className: 'grille-cases' });
+      for (const participant of participants) {
+        const box = el('input', {
+          type: 'checkbox', value: participant.id, disabled: readOnly
+        });
+        box.checked = item.participants.includes(participant.id);
+        box.addEventListener('change', () => {
+          const chosen = [ ...boxes.querySelectorAll('input:checked') ]
+            .map((input) => input.value);
+          commit({ participants: chosen });
+        });
+        boxes.append(el('label', {}, box, ' ' + participant.label));
+      }
+      row('Participants', boxes);
+      fields.push({
+        control: boxes,
+        sync: (it) => {
+          for (const box of boxes.querySelectorAll('input')) {
+            box.checked = it.participants.includes(box.value);
+          }
+        }
+      });
+      text('Texte', (it) => it.text, (value) => ({ text: value }),
+        { multiline: true });
+    } else if (item.kind === 'block') {
+      choice('Type', BLOCK_TYPES, (it) => it.type, (type) => ({ type }));
+      item.branches.forEach((_branch, index) => {
+        text(index === 0 ? 'Libellé' : 'Branche ' + (index + 1),
+          (it) => it.branches[index]?.label ?? '',
+          (label) => ({
+            branches: item.branches.map((_b, i) =>
+              (i === index ? { label } : null))
+          }));
+      });
+    }
+    text('Description (Markdown)',
+      (it) => it.extend?.description ?? '',
+      (value) => ({ extend: { description: value === '' ? null : value } }),
+      { multiline: true });
+
+    root.replaceChildren(
+      el('div', { className: 'grille-titre' },
+        KIND_LABELS[item.kind] ?? item.kind),
+      rows, error);
+  };
+
+  const selectedItem = (editor) => (current === null
+    ? null
+    : editor.getSelection().find((item) => item.id === current.id)
+      ?? null);
+
+  /** Valeurs remises à jour sans reconstruire (le champ en cours de
+   * saisie garde le focus). */
+  const refreshValues = (editor) => {
+    const item = selectedItem(editor);
+    if (item === null) {
+      return;
+    }
+    for (const { control, sync } of fields) {
+      if (!control.contains(document.activeElement)) {
+        sync(item);
+      }
+    }
+  };
+
+  const EMPTY = 'Sélectionnez un élément du diagramme pour afficher '
+    + 'ses propriétés.';
+  message(EMPTY);
+
+  return {
+    show(items, applyFn, editor) {
+      apply = applyFn;
+      if (items.length === 0) {
+        message(EMPTY);
+      } else if (items.length > 1) {
+        message(items.length + ' éléments sélectionnés ('
+          + items.map((item) => item.id).join(', ')
+          + ') — la grille modifie un élément à la fois.');
+      } else {
+        build(items[0], editor);
+      }
+    },
+    /** Après chaque modification : valeurs à jour, ou reconstruction
+     * si la forme de l'élément a changé (branches, participants). */
+    refresh(editor) {
+      if (current === null) {
+        return;
+      }
+      const item = selectedItem(editor);
+      if (item === null) {
+        message(EMPTY);
+      } else if (signature(item, editor.getModel().participants)
+        !== current.signature) {
+        build(item, editor);
+      } else {
+        refreshValues(editor);
+      }
+    },
+    showBuiltin() {
+      message('Fenêtre intégrée du composant active : les propriétés '
+        + 's’affichent sur le dessin.');
+    }
+  };
+}
+
 export async function wire(mod, { fixturesBase }) {
   void mod;
 
@@ -50,6 +288,20 @@ export async function wire(mod, { fixturesBase }) {
   const modelePanel = document.getElementById('modele');
   const messages = document.getElementById('messages');
   let currentName = 'commande';
+
+  // Onglets de la colonne de droite : Propriétés, Mermaid, Annexe.
+  const showTab = (name) => {
+    for (const tab of document.querySelectorAll('[data-onglet]')) {
+      tab.setAttribute('aria-selected',
+        String(tab.dataset.onglet === name));
+    }
+    for (const panel of document.querySelectorAll('[data-panneau]')) {
+      panel.hidden = panel.dataset.panneau !== name;
+    }
+  };
+  for (const tab of document.querySelectorAll('[data-onglet]')) {
+    tab.addEventListener('click', () => showTab(tab.dataset.onglet));
+  }
 
   editor.addEventListener('urban-sequence-error', (event) => {
     const { code, message } = event.detail;
@@ -245,30 +497,36 @@ export async function wire(mod, { fixturesBase }) {
       : {};
   });
 
-  // Hôte factice (critère du ticket sélection) : coché, il appelle
-  // preventDefault() et affiche sa propre fiche à la place de la
-  // fenêtre intégrée — c'est le chemin de la property grid d'Ossie.
-  const hostToggle = document.getElementById('hote-factice');
-  const hostCard = document.getElementById('fiche-hote');
+  // Grille de propriétés de l'HÔTE, dans l'onglet « Propriétés » :
+  // la page appelle preventDefault() sur urban-sequence-select (la
+  // fenêtre intégrée ne s'affiche pas) et modifie par apply() — c'est
+  // le chemin de la property grid d'Ossie. La case « fenêtre
+  // intégrée » montre l'autre chemin : un hôte sans grille.
+  const builtinToggle = document.getElementById('fenetre-integree');
+  const grid = createPropertyGrid(document.getElementById('grille'));
   editor.addEventListener('urban-sequence-select', (event) => {
-    if (!hostToggle.checked) {
-      hostCard.hidden = true;
+    if (builtinToggle.checked) {
+      grid.showBuiltin();
       return;
     }
     event.preventDefault();
-    const [ item ] = event.detail.items;
-    if (!item) {
-      hostCard.hidden = true;
-      return;
+    grid.show(event.detail.items, event.detail.apply, editor);
+    if (event.detail.items.length > 0) {
+      showTab('proprietes');
     }
-    hostCard.hidden = false;
-    hostCard.querySelector('pre').textContent =
-      JSON.stringify(item, null, 2);
-    hostCard.querySelector('button').onclick = () => {
-      if (item.kind === 'message') {
-        event.detail.apply(item.id, { label: item.label + ' *' });
-      }
-    };
+  });
+  editor.addEventListener('urban-sequence-change', () => {
+    if (!builtinToggle.checked) {
+      grid.refresh(editor);
+    }
+  });
+  builtinToggle.addEventListener('change', () => {
+    if (builtinToggle.checked) {
+      grid.showBuiltin();
+    } else {
+      grid.show(editor.getSelection(),
+        (id, patch) => editor.update(id, patch), editor);
+    }
   });
 
   document.getElementById('renommer').addEventListener('click', () => {

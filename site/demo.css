@@ -77,6 +77,113 @@ main {
   min-width: 0;
 }
 
+/* Colonne de droite : un panneau à onglets qui reste visible quand
+ * la page défile. */
+.sources {
+  position: sticky;
+  top: 12px;
+}
+
+@media (max-width: 900px) {
+  .sources { position: static; }
+}
+
+.onglets {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.onglets button {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.onglets button[aria-selected="true"] {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.onglet .legende {
+  padding: 8px 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.panneau pre {
+  max-height: calc(100vh - 150px);
+}
+
+/* Grille de propriétés de l'hôte */
+.grille {
+  padding: 10px 12px 12px;
+}
+
+.grille-vide {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+.grille-titre {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.grille-lignes {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.grille-lignes > label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.grille-lignes input[type="text"],
+.grille-lignes select,
+.grille-lignes textarea {
+  width: 100%;
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.grille-lignes textarea {
+  resize: vertical;
+}
+
+.grille-fixe {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.grille-cases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.grille-erreur {
+  margin-top: 8px;
+  color: #7a1f1f;
+  font-size: 13px;
+}
+
+.grille-erreur:empty {
+  display: none;
+}
+
 .actions {
   padding: 0 12px 12px;
 }

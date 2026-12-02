@@ -67,17 +67,12 @@
             <button type="button" data-hote="note">+ Note</button>
           </div>
         </div>
+        <label class="case"><input id="fenetre-integree" type="checkbox">
+          Fenêtre de propriétés intégrée du composant, pour un hôte
+          sans grille de propriétés (pas de preventDefault())</label>
         <label class="case"><input id="delegue-factice" type="checkbox">
-          Délégué textEditor fourni par l'hôte (factice, à la place
-          de la zone de texte)</label>
-        <label class="case"><input id="hote-factice" type="checkbox">
-          Hôte factice : preventDefault() + fiche maison (à la place
-          de la fenêtre intégrée)</label>
-        <div id="fiche-hote" class="fiche" hidden>
-          <strong>Fiche de l'hôte</strong>
-          <pre></pre>
-          <button type="button">Renommer via apply()</button>
-        </div>
+          Délégué textEditor fourni par l'hôte (factice, dans la
+          fenêtre intégrée à la place de la zone de texte)</label>
       </div>
       <div class="cadre">
         <div class="titre">Modèle — getModel()</div>
@@ -85,13 +80,31 @@
       </div>
     </section>
     <aside class="sources">
-      <div class="cadre">
-        <div class="titre">Mermaid — getSource().mermaid (réécriture sans perte)</div>
-        <pre id="source-mermaid"></pre>
-      </div>
-      <div class="cadre">
-        <div class="titre">Annexe — getSource().extend</div>
-        <pre id="source-annexe"></pre>
+      <div class="cadre panneau">
+        <div class="onglets" role="tablist">
+          <button type="button" role="tab" id="onglet-proprietes"
+            data-onglet="proprietes" aria-selected="false">Propriétés</button>
+          <button type="button" role="tab" id="onglet-mermaid"
+            data-onglet="mermaid" aria-selected="true">Mermaid</button>
+          <button type="button" role="tab" id="onglet-annexe"
+            data-onglet="annexe" aria-selected="false">Annexe</button>
+        </div>
+        <div class="onglet" role="tabpanel" data-panneau="proprietes"
+          aria-labelledby="onglet-proprietes" hidden>
+          <div class="legende">Grille de l'hôte : urban-sequence-select
+            + preventDefault(), modifications par apply()</div>
+          <div id="grille" class="grille"></div>
+        </div>
+        <div class="onglet" role="tabpanel" data-panneau="mermaid"
+          aria-labelledby="onglet-mermaid">
+          <div class="legende">getSource().mermaid — réécriture sans perte</div>
+          <pre id="source-mermaid"></pre>
+        </div>
+        <div class="onglet" role="tabpanel" data-panneau="annexe"
+          aria-labelledby="onglet-annexe" hidden>
+          <div class="legende">getSource().extend</div>
+          <pre id="source-annexe"></pre>
+        </div>
       </div>
     </aside>
   </main>

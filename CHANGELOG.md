@@ -6,6 +6,24 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Mise en page (retours de test sur la démonstration en ligne) :
+
+- **Boîte à outils en barre horizontale au-dessus du dessin**, dans
+  le flux : elle ne recouvre plus le diagramme et ne défile pas avec
+  lui (le dessin défile dans sa propre zone). La barre « Encadrer »
+  y est toujours présente, grisée sans sélection, pour que le dessin
+  ne se décale pas à la première sélection ; avec `toolbox="none"`,
+  elle reste flottante.
+- **Boutons ▲ ▼ côte à côte**, centrés sur la ligne de l'élément,
+  dans une marge réservée à gauche du dessin : ils ne recouvrent ni
+  l'élément voisin ni l'étiquette d'un bloc.
+- **Démonstration** : la colonne de droite devient un panneau à
+  onglets **Propriétés / Mermaid / Annexe**. La grille de propriétés
+  est celle de l'hôte, hors du dessin (`urban-sequence-select` +
+  `preventDefault()`, modifications par `apply()`) — le chemin de la
+  property grid d'Ossie ; une case rétablit la fenêtre intégrée du
+  composant (hôte sans grille).
+
 Contrat (ajout mineur, compatible) :
 
 - **Code `DUPLICATE_ID`** inscrit dans `codes_erreur` : avertissement
