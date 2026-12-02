@@ -163,6 +163,7 @@ comportements:
   selection:
     clic: sélectionne une flèche, une note, un bloc (sur son cadre ou son libellé) ou un participant
     multiple: Ctrl/Cmd + clic ou Maj + clic pour une plage
+    lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne
   deplacement:
     commandes: boutons ▲ ▼ près de l'élément sélectionné, flèches haut/bas du clavier

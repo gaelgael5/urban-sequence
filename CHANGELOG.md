@@ -6,6 +6,27 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Sélection au lasso (contrat : `comportements.selection.lasso`, ajout
+compatible) :
+
+- **Glisser depuis le vide** trace un rectangle ; au relâchement, les
+  éléments **entièrement contenus** sont sélectionnés et
+  `urban-sequence-select` est émis. Un bloc contenu est pris **seul**,
+  sans son contenu (la sélection reste encadrable) ; à défaut
+  d'élément, les participants dont la boîte est contenue.
+  **Ctrl/Cmd ou Maj** ajoute à la sélection. Un glissement de moins
+  de 5 px reste un clic. Possible aussi en lecture seule.
+
+Démonstration, espace de travail :
+
+- la page tient dans la fenêtre : le **diagramme descend jusqu'en
+  bas**, commandes au-dessus, options d'intégration repliables ;
+- **séparateur** entre le diagramme et les onglets (souris, clavier :
+  flèches, Maj, Début / Fin ; double-clic = largeur par défaut ;
+  largeur retenue par le navigateur) ;
+- le **modèle** (`getModel()`) rejoint les onglets : Propriétés,
+  Mermaid, Annexe, Modèle.
+
 Mise en page (retours de test sur la démonstration en ligne) :
 
 - **Boîte à outils en barre horizontale au-dessus du dessin**, dans

@@ -279,6 +279,91 @@ function createPropertyGrid(root) {
   };
 }
 
+/** Séparateur entre la colonne du composant et les onglets : à la
+ * souris, au clavier (flèches, Maj = grand pas, Début / Fin), double-
+ * clic pour revenir à la largeur par défaut. La largeur est retenue
+ * dans le navigateur (simple confort : la page marche sans). */
+function setupSplitter(handle, column) {
+  const KEY = 'urban-sequence-demo:largeur';
+  const DEFAULT = 60;
+  const MIN = 25;
+  const MAX = 80;
+  const apply = (percent) => {
+    const value = Math.min(MAX, Math.max(MIN, percent));
+    column.style.flexBasis = value + '%';
+    handle.setAttribute('aria-valuenow', String(Math.round(value)));
+    return value;
+  };
+  const save = () => {
+    try {
+      localStorage.setItem(KEY, String(Math.round(current)));
+    } catch {
+      // stockage indisponible (navigation privée…) : sans mémoire
+    }
+  };
+  let current = DEFAULT;
+  try {
+    current = Number(localStorage.getItem(KEY)) || DEFAULT;
+  } catch {
+    current = DEFAULT;
+  }
+  current = apply(current);
+
+  const percentAt = (clientX) => {
+    const area = column.parentElement;
+    const style = getComputedStyle(area);
+    const box = area.getBoundingClientRect();
+    const left = box.left + parseFloat(style.paddingLeft);
+    const width = box.width - parseFloat(style.paddingLeft)
+      - parseFloat(style.paddingRight);
+    return ((clientX - left) / width) * 100;
+  };
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) {
+      return;
+    }
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add('actif');
+  });
+  handle.addEventListener('pointermove', (event) => {
+    if (handle.hasPointerCapture(event.pointerId)) {
+      current = apply(percentAt(event.clientX));
+    }
+  });
+  const end = (event) => {
+    if (!handle.classList.contains('actif')) {
+      return;
+    }
+    if (handle.hasPointerCapture(event.pointerId)) {
+      handle.releasePointerCapture(event.pointerId);
+    }
+    handle.classList.remove('actif');
+    save();
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+  handle.addEventListener('keydown', (event) => {
+    const step = event.shiftKey ? 10 : 2;
+    const next = {
+      ArrowLeft: current - step,
+      ArrowRight: current + step,
+      Home: MIN,
+      End: MAX
+    }[event.key];
+    if (next === undefined) {
+      return;
+    }
+    event.preventDefault();
+    current = apply(next);
+    save();
+  });
+  handle.addEventListener('dblclick', () => {
+    current = apply(DEFAULT);
+    save();
+  });
+}
+
 export async function wire(mod, { fixturesBase }) {
   void mod;
 
@@ -302,6 +387,9 @@ export async function wire(mod, { fixturesBase }) {
   for (const tab of document.querySelectorAll('[data-onglet]')) {
     tab.addEventListener('click', () => showTab(tab.dataset.onglet));
   }
+
+  setupSplitter(document.getElementById('separateur'),
+    document.getElementById('colonne-editeur'));
 
   editor.addEventListener('urban-sequence-error', (event) => {
     const { code, message } = event.detail;

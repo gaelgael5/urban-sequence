@@ -22,10 +22,13 @@ body {
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  /* la page tient dans la fenêtre : le diagramme descend jusqu'en
+   * bas, chaque zone défile pour son propre compte */
+  height: 100vh;
 }
 
 header {
+  flex: none;
   padding: 10px 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -36,17 +39,12 @@ header h1 { font-size: 16px; margin: 0; }
 header .note { margin: 4px 0 0; color: var(--muted); }
 header .note code { font-family: var(--mono); }
 
+/* Espace de travail : colonne du composant | séparateur | onglets */
 main {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 12px;
+  min-height: 0;
+  display: flex;
   padding: 12px 14px;
-  align-items: start;
-}
-
-@media (max-width: 900px) {
-  main { grid-template-columns: 1fr; }
 }
 
 .cadre {
@@ -63,29 +61,109 @@ main {
   color: var(--primary);
 }
 
-.cadre urban-sequence {
-  display: block;
-  min-height: 360px;
-  margin: 12px;
-}
-
-.colonne,
-.sources {
+.colonne {
+  flex: 0 0 60%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  min-width: 0;
 }
 
-/* Colonne de droite : un panneau à onglets qui reste visible quand
- * la page défile. */
+.commandes {
+  flex: none;
+  padding-top: 12px;
+}
+
+/* le composant prend toute la hauteur restante de la colonne */
+.colonne urban-sequence {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 240px;
+  margin: 0 12px 12px;
+}
+
+.separateur {
+  flex: 0 0 12px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.separateur::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.separateur:hover::after,
+.separateur:focus-visible::after,
+.separateur.actif::after {
+  background: var(--primary);
+}
+
+.separateur:focus-visible {
+  outline: none;
+}
+
 .sources {
-  position: sticky;
-  top: 12px;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 
+.sources .onglet {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sources .onglet[hidden] {
+  display: none;
+}
+
+.sources .onglet > pre,
+.sources .onglet > .grille {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.options {
+  margin: 0 12px 10px;
+  color: var(--muted);
+}
+
+.options summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+.options .case {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.options .fiche {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* Écran étroit : tout en colonne, la page défile */
 @media (max-width: 900px) {
-  .sources { position: static; }
+  body { height: auto; min-height: 100vh; }
+  main { flex-direction: column; gap: 12px; }
+  .colonne { flex: none; }
+  .colonne urban-sequence { flex: none; height: 70vh; }
+  .separateur { display: none; }
+  .sources { flex: none; }
+  .sources .onglet > pre,
+  .sources .onglet > .grille { max-height: 60vh; }
 }
 
 .onglets {
@@ -114,10 +192,6 @@ main {
   padding: 8px 12px 0;
   color: var(--muted);
   font-size: 12px;
-}
-
-.panneau pre {
-  max-height: calc(100vh - 150px);
 }
 
 /* Grille de propriétés de l'hôte */
@@ -306,6 +380,5 @@ main {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
-  max-height: 420px;
   overflow: auto;
 }

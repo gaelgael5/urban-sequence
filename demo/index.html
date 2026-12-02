@@ -17,11 +17,10 @@
       <strong>sans perte</strong>, rendu SVG maison et vue source en
       place.</p>
   </header>
-  <main>
-    <section class="colonne">
-      <div class="cadre">
-        <div class="titre">Composant &lt;urban-sequence&gt; (servi par urban_sequence.mount)</div>
-        <urban-sequence id="editeur"></urban-sequence>
+  <main id="espace">
+    <section class="cadre colonne" id="colonne-editeur">
+      <div class="titre">Composant &lt;urban-sequence&gt; (servi par urban_sequence.mount)</div>
+      <div class="commandes">
         <div class="actions">
           <span class="sep">Exemples :</span>
           <button data-exemple="commande" class="actif">Commande</button>
@@ -47,6 +46,26 @@
           <button id="importer">Importer Mermaid…</button>
           <button id="renommer" title="update → urban-sequence-change">Renommer le 1er message</button>
         </div>
+        <details class="options">
+          <summary>Options d'intégration (côté hôte)</summary>
+          <label class="case"><input id="toolbox-hote" type="checkbox">
+            Boîte à outils de l'hôte (toolbox="none" + méthodes
+            insert*)</label>
+          <div id="barre-hote" class="fiche" hidden>
+            <strong>Boîte à outils de l'hôte</strong>
+            <div class="actions">
+              <button type="button" data-hote="participant">+ Participant</button>
+              <button type="button" data-hote="message">+ Message</button>
+              <button type="button" data-hote="note">+ Note</button>
+            </div>
+          </div>
+          <label class="case"><input id="fenetre-integree" type="checkbox">
+            Fenêtre de propriétés intégrée du composant, pour un hôte
+            sans grille de propriétés (pas de preventDefault())</label>
+          <label class="case"><input id="delegue-factice" type="checkbox">
+            Délégué textEditor fourni par l'hôte (factice, dans la
+            fenêtre intégrée à la place de la zone de texte)</label>
+        </details>
         <div id="messages" class="messages" aria-live="polite"></div>
         <div id="panneau-import" class="fiche" hidden>
           <strong>Importer un diagramme venu d'ailleurs (Mermaid ou PlantUML)</strong>
@@ -59,55 +78,45 @@
           </div>
           <div id="import-avertissements" class="messages"></div>
         </div>
-        <label class="case"><input id="toolbox-hote" type="checkbox">
-          Boîte à outils de l'hôte (toolbox="none" + méthodes
-          insert*)</label>
-        <div id="barre-hote" class="fiche" hidden>
-          <strong>Boîte à outils de l'hôte</strong>
-          <div class="actions">
-            <button type="button" data-hote="participant">+ Participant</button>
-            <button type="button" data-hote="message">+ Message</button>
-            <button type="button" data-hote="note">+ Note</button>
-          </div>
-        </div>
-        <label class="case"><input id="fenetre-integree" type="checkbox">
-          Fenêtre de propriétés intégrée du composant, pour un hôte
-          sans grille de propriétés (pas de preventDefault())</label>
-        <label class="case"><input id="delegue-factice" type="checkbox">
-          Délégué textEditor fourni par l'hôte (factice, dans la
-          fenêtre intégrée à la place de la zone de texte)</label>
       </div>
-      <div class="cadre">
-        <div class="titre">Modèle — getModel()</div>
-        <pre id="modele"></pre>
-      </div>
+      <urban-sequence id="editeur"></urban-sequence>
     </section>
-    <aside class="sources">
-      <div class="cadre panneau">
-        <div class="onglets" role="tablist">
-          <button type="button" role="tab" id="onglet-proprietes"
-            data-onglet="proprietes" aria-selected="false">Propriétés</button>
-          <button type="button" role="tab" id="onglet-mermaid"
-            data-onglet="mermaid" aria-selected="true">Mermaid</button>
-          <button type="button" role="tab" id="onglet-annexe"
-            data-onglet="annexe" aria-selected="false">Annexe</button>
-        </div>
-        <div class="onglet" role="tabpanel" data-panneau="proprietes"
-          aria-labelledby="onglet-proprietes" hidden>
-          <div class="legende">Grille de l'hôte : urban-sequence-select
-            + preventDefault(), modifications par apply()</div>
-          <div id="grille" class="grille"></div>
-        </div>
-        <div class="onglet" role="tabpanel" data-panneau="mermaid"
-          aria-labelledby="onglet-mermaid">
-          <div class="legende">getSource().mermaid — réécriture sans perte</div>
-          <pre id="source-mermaid"></pre>
-        </div>
-        <div class="onglet" role="tabpanel" data-panneau="annexe"
-          aria-labelledby="onglet-annexe" hidden>
-          <div class="legende">getSource().extend</div>
-          <pre id="source-annexe"></pre>
-        </div>
+    <div class="separateur" id="separateur" role="separator"
+      aria-orientation="vertical" aria-controls="colonne-editeur"
+      aria-label="Largeur du diagramme et des onglets"
+      aria-valuemin="25" aria-valuemax="80" aria-valuenow="60"
+      tabindex="0" title="Glisser pour redimensionner — double-clic : largeur par défaut"></div>
+    <aside class="cadre sources panneau">
+      <div class="onglets" role="tablist">
+        <button type="button" role="tab" id="onglet-proprietes"
+          data-onglet="proprietes" aria-selected="false">Propriétés</button>
+        <button type="button" role="tab" id="onglet-mermaid"
+          data-onglet="mermaid" aria-selected="true">Mermaid</button>
+        <button type="button" role="tab" id="onglet-annexe"
+          data-onglet="annexe" aria-selected="false">Annexe</button>
+        <button type="button" role="tab" id="onglet-modele"
+          data-onglet="modele" aria-selected="false">Modèle</button>
+      </div>
+      <div class="onglet" role="tabpanel" data-panneau="proprietes"
+        aria-labelledby="onglet-proprietes" hidden>
+        <div class="legende">Grille de l'hôte : urban-sequence-select
+          + preventDefault(), modifications par apply()</div>
+        <div id="grille" class="grille"></div>
+      </div>
+      <div class="onglet" role="tabpanel" data-panneau="mermaid"
+        aria-labelledby="onglet-mermaid">
+        <div class="legende">getSource().mermaid — réécriture sans perte</div>
+        <pre id="source-mermaid"></pre>
+      </div>
+      <div class="onglet" role="tabpanel" data-panneau="annexe"
+        aria-labelledby="onglet-annexe" hidden>
+        <div class="legende">getSource().extend</div>
+        <pre id="source-annexe"></pre>
+      </div>
+      <div class="onglet" role="tabpanel" data-panneau="modele"
+        aria-labelledby="onglet-modele" hidden>
+        <div class="legende">getModel()</div>
+        <pre id="modele"></pre>
       </div>
     </aside>
   </main>

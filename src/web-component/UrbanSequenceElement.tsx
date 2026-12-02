@@ -23,7 +23,12 @@ import { fromPlantUml } from '../convert/fromPlantUml.ts';
 import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
-import { layoutDiagram, type Layout } from '../render/layout.ts';
+import {
+  layoutDiagram,
+  SELF_LOOP_H,
+  SELF_LOOP_W,
+  type Layout
+} from '../render/layout.ts';
 import { createMeasurer } from '../render/measure.ts';
 import {
   effectiveFontFamily,
@@ -39,6 +44,10 @@ const APPLY_DELAY_MS = 200;
  * déplacement d'un bloc de premier niveau (les deux boutons côte à
  * côte font ~40 px, le dessin a déjà sa propre marge de 16 px). */
 const MOVE_GUTTER = 32;
+
+/** Déplacement minimal (px) pour qu'un glissement devienne un lasso
+ * plutôt qu'un clic. */
+const LASSO_THRESHOLD = 5;
 
 /* Styles internes du composant : dans le Shadow DOM, jamais dans la
  * page hôte. Le thème passe par les variables --urban-sequence-*
@@ -113,6 +122,16 @@ const COMPONENT_CSS = `
 }
 .urban-sequence-diagram svg {
   display: block;
+  /* un glissement trace le lasso, il ne sélectionne pas le texte */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.us-lasso {
+  position: absolute;
+  z-index: 3;
+  border: 1px dashed var(--urban-sequence-accent, #0f5c55);
+  background: rgba(15, 92, 85, 0.08);
+  pointer-events: none;
 }
 .urban-sequence-source {
   display: flex;
@@ -883,6 +902,10 @@ function View(props: {
     autonumberOn: boolean;
   } | null;
   insertHint: string | null;
+  /** Rectangle du lasso en cours, en coordonnées de la zone. */
+  lasso: { left: number; top: number; width: number; height: number }
+    | null;
+  onDiagramPointer: (event: React.PointerEvent<HTMLDivElement>) => void;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
@@ -963,7 +986,11 @@ function View(props: {
           && <ErrorBanner error={props.sourceError} />}
         <div className="urban-sequence-scroll">
           <div className="urban-sequence-diagram-zone"
-            onClick={props.onDiagramClick}>
+            onClick={props.onDiagramClick}
+            onPointerDown={props.onDiagramPointer}
+            onPointerMove={props.onDiagramPointer}
+            onPointerUp={props.onDiagramPointer}
+            onPointerCancel={props.onDiagramPointer}>
             <div
               className="urban-sequence-diagram"
               dangerouslySetInnerHTML={{ __html: state.svg }}
@@ -981,6 +1008,9 @@ function View(props: {
             {props.moveHint !== null && (
               <div className="us-move-hint"
                 style={{ top: props.moveHint }} />
+            )}
+            {props.lasso !== null && (
+              <div className="us-lasso" style={props.lasso} />
             )}
             {props.toolbox === null && wrapBar}
             {props.toolbox === null && insertHint}
@@ -1067,6 +1097,18 @@ export class UrbanSequenceElement extends HTMLElement {
     step: 'from' | 'to';
     from?: string;
   } | null = null;
+  /** Lasso : point de départ (coordonnées écran) puis rectangle
+   * courant une fois le seuil de glissement franchi. */
+  #lassoStart: {
+    x: number; y: number; pointerId: number; additive: boolean;
+  } | null = null;
+  #lassoClient: { x1: number; y1: number; x2: number; y2: number }
+    | null = null;
+  #lassoView: { left: number; top: number; width: number; height: number }
+    | null = null;
+  #lassoFrame = 0;
+  /** Le clic qui suit un lasso ne doit pas désélectionner. */
+  #suppressClick = false;
 
   constructor() {
     super();
@@ -1164,6 +1206,8 @@ export class UrbanSequenceElement extends HTMLElement {
             : this.#hintFor(this.#selection[0], direction);
           this.#render();
         }}
+        lasso={this.#lassoView}
+        onDiagramPointer={(event) => this.#onDiagramPointer(event)}
         onDiagramClick={(event) => this.#onDiagramClick(event)}
         onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
         onApply={(id, patch) => this.update(id, patch)}
@@ -1873,7 +1917,184 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#refreshDiagram(false);
   }
 
+  /** Lasso (contrat : comportements.selection.lasso) : glisser depuis
+   * le vide trace un rectangle ; au relâchement, les éléments
+   * entièrement contenus sont sélectionnés. Un glissement sous le
+   * seuil reste un clic. */
+  #onDiagramPointer(event: React.PointerEvent<HTMLDivElement>): void {
+    const zone = event.currentTarget;
+    if (event.type === 'pointerdown') {
+      this.#suppressClick = false;
+      this.#lassoStart = null;
+      const target = event.target as Element;
+      if (event.button !== 0 || this.#doc === null
+        || this.#pendingInsert !== null
+        || target.closest('g[data-item-id], button, input, select, '
+          + 'textarea, .urban-sequence-props, .us-wrap-bar, '
+          + '.us-move-controls') !== null) {
+        return;
+      }
+      this.#lassoStart = {
+        x: event.clientX,
+        y: event.clientY,
+        pointerId: event.pointerId,
+        additive: event.shiftKey || event.ctrlKey || event.metaKey
+      };
+      return;
+    }
+    const start = this.#lassoStart;
+    if (start === null || event.pointerId !== start.pointerId) {
+      return;
+    }
+    if (event.type === 'pointermove') {
+      if (this.#lassoClient === null
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y)
+          < LASSO_THRESHOLD) {
+        return;
+      }
+      if (this.#lassoClient === null) {
+        try {
+          // suivre le glissement même hors de la zone
+          zone.setPointerCapture(event.pointerId);
+        } catch {
+          // pointeur déjà relâché ou synthétique : sans capture
+        }
+      }
+      this.#lassoClient = {
+        x1: Math.min(start.x, event.clientX),
+        y1: Math.min(start.y, event.clientY),
+        x2: Math.max(start.x, event.clientX),
+        y2: Math.max(start.y, event.clientY)
+      };
+      const box = zone.getBoundingClientRect();
+      this.#lassoView = {
+        left: this.#lassoClient.x1 - box.left,
+        top: this.#lassoClient.y1 - box.top,
+        width: this.#lassoClient.x2 - this.#lassoClient.x1,
+        height: this.#lassoClient.y2 - this.#lassoClient.y1
+      };
+      if (this.#lassoFrame === 0) {
+        this.#lassoFrame = requestAnimationFrame(() => {
+          this.#lassoFrame = 0;
+          this.#render();
+        });
+      }
+      return;
+    }
+    // pointerup / pointercancel
+    const client = this.#lassoClient;
+    this.#lassoStart = null;
+    this.#lassoClient = null;
+    this.#lassoView = null;
+    if (client === null) {
+      return; // simple clic : géré par onClick
+    }
+    // le clic éventuel suit le relâchement dans la même tâche ; s'il
+    // ne vient pas (capture du pointeur), le drapeau retombe seul
+    this.#suppressClick = true;
+    setTimeout(() => {
+      this.#suppressClick = false;
+    }, 0);
+    const svg = zone.querySelector('svg');
+    if (event.type === 'pointerup' && svg !== null) {
+      const origin = svg.getBoundingClientRect();
+      const hits = this.#lassoHits({
+        x1: client.x1 - origin.left,
+        y1: client.y1 - origin.top,
+        x2: client.x2 - origin.left,
+        y2: client.y2 - origin.top
+      });
+      const ids = start.additive
+        ? this.#inDocumentOrder([ ...this.#selection, ...hits ])
+        : hits;
+      this.#anchor = ids.length > 0 ? ids[ids.length - 1] : null;
+      this.#applySelection(ids, { emit: true });
+      // garder le clavier (Suppr, flèches) sur le dessin
+      (zone.closest('.urban-sequence-diagram-wrap') as HTMLElement | null)
+        ?.focus();
+    }
+    this.#render();
+  }
+
+  /** Éléments entièrement contenus dans le rectangle (coordonnées du
+   * dessin) : un bloc contenu est pris seul, sans son contenu ; à
+   * défaut d'élément, les participants dont la boîte est contenue. */
+  #lassoHits(r: { x1: number; y1: number; x2: number; y2: number })
+    : string[] {
+    const layout = this.#lastLayout;
+    if (layout === null || this.#doc === null) {
+      return [];
+    }
+    const inside = (x1: number, y1: number, x2: number, y2: number) =>
+      x1 >= r.x1 && x2 <= r.x2 && y1 >= r.y1 && y2 <= r.y2;
+    const hits = new Set<string>();
+    for (const message of layout.messages) {
+      const left = message.self
+        ? message.fromX : Math.min(message.fromX, message.toX);
+      const right = message.self
+        ? message.fromX + SELF_LOOP_W : Math.max(message.fromX, message.toX);
+      const bottom = message.self ? message.y + SELF_LOOP_H : message.y;
+      if (inside(left, message.y, right, bottom)) {
+        hits.add(message.id);
+      }
+    }
+    for (const shape of [ ...layout.notes, ...layout.blocks ]) {
+      if (inside(shape.x, shape.y, shape.x + shape.w, shape.y + shape.h)) {
+        hits.add(shape.id);
+      }
+    }
+    const model = this.#doc.getModel();
+    if (hits.size > 0) {
+      // un bloc retenu emporte son contenu : ne garder que le bloc
+      const parent = new Map<string, string>();
+      for (const item of model.items) {
+        if (item.kind === 'block') {
+          for (const branch of item.branches) {
+            for (const child of branch.children) {
+              parent.set(child, item.id);
+            }
+          }
+        }
+      }
+      const hasHitAncestor = (id: string) => {
+        for (let up = parent.get(id); up !== undefined;
+          up = parent.get(up)) {
+          if (hits.has(up)) {
+            return true;
+          }
+        }
+        return false;
+      };
+      return model.items
+        .filter((item) => hits.has(item.id) && !hasHitAncestor(item.id))
+        .map((item) => item.id);
+    }
+    const height = layout.lifelineTop - layout.headerY;
+    return layout.columns
+      .filter((column) => [ layout.headerY, layout.footerY ].some((y) =>
+        inside(column.cx - column.boxW / 2, y,
+          column.cx + column.boxW / 2, y + height)))
+      .map((column) => column.id);
+  }
+
+  /** Ids sans doublon, dans l'ordre du document (participants
+   * d'abord). */
+  #inDocumentOrder(ids: string[]): string[] {
+    if (this.#doc === null) {
+      return [];
+    }
+    const wanted = new Set(ids);
+    const model = this.#doc.getModel();
+    return [ ...model.participants, ...model.items ]
+      .map((entry) => entry.id)
+      .filter((id) => wanted.has(id));
+  }
+
   #onDiagramClick(event: React.MouseEvent<HTMLDivElement>): void {
+    if (this.#suppressClick) {
+      this.#suppressClick = false;
+      return; // fin d'un lasso : la sélection est déjà faite
+    }
     if (this.#doc === null) {
       return;
     }
