@@ -36,8 +36,16 @@ Tests Python du paquet (après `npm run build:python`) :
 
 ```bash
 python -m venv /tmp/venv && /tmp/venv/bin/pip install -e python/ fastapi httpx pytest
-/tmp/venv/bin/python -m pytest python/tests -q
+node --experimental-strip-types scripts/dump-ts-models.mjs /tmp/ts-models
+URBAN_SEQUENCE_TS_MODELS=/tmp/ts-models /tmp/venv/bin/python -m pytest python/tests -q
 ```
+
+Le test de parité (`python/tests/test_parity.py`) compare le modèle
+des deux parseurs sur les fixtures partagées
+(`test/fixtures/roundtrip/`) ; sans la variable, il est sauté. Les
+identifiants générés sont déterministes et doivent le rester **des
+deux côtés** (même FNV-1a dans `src/model/ids.ts` et
+`python/urban_sequence/parse.py`).
 
 Dans le conteneur de dev, Chromium est préinstallé : poser
 `CHROMIUM_EXECUTABLE_PATH=/opt/pw-browsers/chromium` avant `npm test`

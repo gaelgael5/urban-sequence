@@ -6,6 +6,27 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Parseur Python en lecture pour les hôtes (epic « Socle ») :
+
+- **`urban_sequence.parse(mermaid, extend=None)`** → le même modèle
+  que `getModel()` côté TypeScript (participants, items avec
+  identifiants, blocs, numéros, `extend` de chaque item), en dicts
+  JSON-compatibles, sans dépendance. **Lecture seule** : pas de
+  réécriture Python en v1. Erreurs typées `UrbanSequenceError` avec
+  les codes du contrat (`PARSE_ERROR` avec ligne, `NOT_SEQUENCE`).
+- **Identifiants générés DÉTERMINISTES des deux côtés** (FNV-1a sur
+  « kind:ligne:contenu », base36, 6 caractères) : deux lectures du
+  même texte rendent les mêmes identifiants, en TypeScript comme en
+  Python — un hôte ne référence durablement que des identifiants
+  écrits dans le texte. (Avant : identifiants aléatoires côté
+  TypeScript.)
+- **Parité testée** : les fixtures sont partagées (pas recopiées) et
+  la CI compare le modèle JSON des deux parseurs sur chacune
+  (`scripts/dump-ts-models.mjs` + `python/tests/test_parity.py`).
+- Contrat mis à jour (ajout mineur, prévu par le ticket) :
+  `livraison.paquet_python.portee` et `hors_perimetre` — la
+  réécriture Python reste hors périmètre.
+
 Site de démonstration (epic « Socle ») :
 
 - **Quatre exemples** d'un domaine neutre (commande en ligne) :
