@@ -1,0 +1,16 @@
+sequenceDiagram
+  participant A
+  participant D as Base
+  critical ouvrir la connexion
+    A->>D: connect
+  option timeout
+    A->>A: réessayer
+  option refus
+    A->>A: abandonner
+  end
+  break quota dépassé
+    A-->>A: stop
+  end
+  rect rgb(230, 240, 255)
+    A->>D: requête colorée
+  end

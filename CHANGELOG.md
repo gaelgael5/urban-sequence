@@ -6,6 +6,40 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Parseur Mermaid et réécriture sans perte (epic « Socle ») :
+
+- **Parseur TypeScript** `sequenceDiagram` → modèle du contrat, et
+  réécriture modèle → Mermaid **sans perte** : parse puis write sans
+  modification rend exactement le texte d'origine (indentation,
+  commentaires, lignes vides, CRLF compris — jeu de 17 fixtures).
+- Constructions comprises : `participant` / `actor` (avec `as`), les
+  8 types de flèches, raccourcis d'activation `+`/`-`, notes,
+  `alt/else`, `opt`, `loop`, `par/and`, `critical/option`, `break`,
+  `rect`, `autonumber` (début, pas). Les autres (`activate`, `box`,
+  `create`, `destroy`, `links`, flèches bidirectionnelles…) sont des
+  **lignes inconnues** : conservées telles quelles, à leur place.
+- **Identifiants `%% @<id>`** : un élément sans identifiant en reçoit
+  un au chargement, en mémoire ; les identifiants ne sont écrits dans
+  le Mermaid qu'à la première modification. Identifiant en double :
+  le second est régénéré, avec un avertissement (code `DUPLICATE_ID`,
+  émis par `urban-sequence-error` — **proposé au contrat**, ajout
+  mineur à valider ; non encore inscrit dans `docs/contrat.yaml`).
+- **Annexe `.extend.yaml`** : chargée par `setSource` (objet du
+  contrat ou texte YAML du fichier), rendue par `getSource`, exposée
+  sur chaque Item (`extend`) ; entrées orphelines conservées et
+  signalées (`ORPHAN_ITEM`) ; clés hôte conservées sans être lues
+  (dépendance `yaml`).
+- **Méthodes du contrat** `setSource`, `getSource`, `getModel`, et
+  `update(id, patch)` limité à ce stade au libellé d'un message ou
+  d'un participant déclaré, au texte d'une note et à l'annexe —
+  seule la ligne touchée change, plus les identifiants ajoutés.
+  Propriété `readonly` respectée (`READONLY`). Erreurs
+  `PARSE_ERROR` (avec ligne) et `NOT_SEQUENCE` ; le texte n'est
+  jamais perdu, même invalide.
+- Démonstration : le fichier d'exemple est chargé dans l'élément,
+  panneaux réécriture / annexe / modèle, bouton « Renommer le
+  premier message » (update → urban-sequence-change).
+
 Squelette du dépôt (epic « Socle ») :
 
 - **Composant web `<urban-sequence>`** (React + TypeScript, Shadow

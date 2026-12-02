@@ -1,8 +1,9 @@
 /**
  * Test de fumée du site de démonstration construit (dist-site) :
  * sert le dossier en HTTP, ouvre la page en Chromium headless et
- * vérifie le contenu de démonstration — l'élément s'affiche, le
- * fichier d'exemple et son annexe sont montrés.
+ * vérifie le contenu de démonstration — le fichier d'exemple est
+ * chargé dans l'élément, la réécriture sans perte, le modèle, la
+ * modification par update.
  *
  * Usage : node scripts/smoke-site.mjs [dist-site]
  */
@@ -55,6 +56,10 @@ server.listen(0, async () => {
     const pageErrors = [];
     page.on('pageerror', (error) => pageErrors.push(String(error)));
 
+    const textOf = (id) => page.evaluate(
+      (target) => document.getElementById(target)?.textContent ?? '',
+      id);
+
     await page.goto(`http://127.0.0.1:${ port }/`);
 
     await page.waitForFunction(() =>
@@ -63,21 +68,31 @@ server.listen(0, async () => {
 
     await page.waitForFunction(() =>
       (document.getElementById('editeur')
-        ?.shadowRoot?.textContent ?? '').includes('urban-sequence'));
-    check('l’élément affiche son texte d’attente', true);
+        ?.shadowRoot?.textContent ?? '').includes('chargé'));
+    check('l’élément a chargé le fichier d’exemple (setSource)', true);
 
     await page.waitForFunction(() =>
       (document.getElementById('source-mermaid')
         ?.textContent ?? '').includes('sequenceDiagram'));
-    check('le fichier d’exemple .mmd est affiché',
-      (await page.evaluate(() =>
-        document.getElementById('source-mermaid').textContent))
-        .includes('%% @m-7f3a'));
+    const mermaid = await textOf('source-mermaid');
+    check('la réécriture rend le Mermaid d’origine (ids compris)',
+      mermaid.includes('%% @m-7f3a')
+        && mermaid.includes('C->>A: Créer la commande'));
 
-    check('l’annexe .extend.yaml est affichée',
-      (await page.evaluate(() =>
-        document.getElementById('source-annexe').textContent))
-        .includes('version: 1'));
+    check('le modèle est affiché (getModel)',
+      (await textOf('modele')).includes('"kind": "message"'));
+
+    check('l’annexe est exposée (getSource().extend)',
+      (await textOf('source-annexe')).includes('"version": 1'));
+
+    // update → urban-sequence-change → panneaux rafraîchis
+    await page.click('#renommer');
+    await page.waitForFunction(() =>
+      (document.getElementById('source-mermaid')
+        ?.textContent ?? '').includes('(bis)'));
+    check('update() réécrit la ligne touchée et émet le changement',
+      (await textOf('source-mermaid'))
+        .includes('C->>A: Créer la commande (bis)'));
 
     check('aucune erreur JavaScript sur la page', pageErrors.length === 0);
     if (pageErrors.length > 0) {

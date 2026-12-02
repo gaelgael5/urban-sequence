@@ -69,6 +69,7 @@ main {
   margin: 12px;
 }
 
+.colonne,
 .sources {
   display: flex;
   flex-direction: column;
@@ -76,11 +77,37 @@ main {
   min-width: 0;
 }
 
-.sources pre {
+.actions {
+  padding: 0 12px 12px;
+}
+
+.actions button {
+  font: inherit;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--primary);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.messages {
+  padding: 0 12px 10px;
+  color: #7a1f1f;
+  font-size: 13px;
+}
+
+.messages:empty {
+  display: none;
+}
+
+.cadre pre {
   margin: 0;
   padding: 12px;
   font: 12.5px/1.55 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
+  max-height: 420px;
+  overflow: auto;
 }

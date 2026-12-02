@@ -1,0 +1,8 @@
+sequenceDiagram
+  participant A
+  participant B
+  A->>+B: avec activation
+  B-->>-A: fin d'activation
+  activate B
+  A->>B: pendant l'activation explicite
+  deactivate B
