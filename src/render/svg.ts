@@ -222,7 +222,8 @@ export function renderSvg(
   // lignes de vie (sous tout le reste)
   for (const column of layout.columns) {
     out.push(
-      `<line class="us-lifeline" x1="${ column.cx }" `
+      `<line class="us-lifeline" data-participant="${ esc(column.id) }" `
+      + `x1="${ column.cx }" `
       + `y1="${ layout.lifelineTop }" x2="${ column.cx }" `
       + `y2="${ layout.lifelineBottom }"/>`);
   }

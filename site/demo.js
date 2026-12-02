@@ -134,6 +134,49 @@ export async function wire(mod, { fixturesBase }) {
       extendToYaml(editor.getSource().extend), 'text/yaml');
   });
 
+  // Boîte à outils de l'hôte (critère du ticket insertion) :
+  // toolbox="none" masque celle du composant, l'hôte branche la
+  // sienne sur les méthodes insert*.
+  const hostToolboxToggle = document.getElementById('toolbox-hote');
+  const hostToolbar = document.getElementById('barre-hote');
+  hostToolboxToggle.addEventListener('change', () => {
+    editor.toolbox = hostToolboxToggle.checked ? 'none' : 'default';
+    hostToolbar.hidden = !hostToolboxToggle.checked;
+  });
+  hostToolbar.addEventListener('click', (event) => {
+    const action = event.target.dataset?.hote;
+    if (!action) {
+      return;
+    }
+    const participants = editor.getModel().participants;
+    try {
+      if (action === 'participant') {
+        let i = 1;
+        while (participants.some((p) => p.id === 'H' + i)) {
+          i++;
+        }
+        editor.insertParticipant({
+          id: 'H' + i, label: 'Hôte ' + i
+        });
+      } else if (action === 'message' && participants.length >= 2) {
+        editor.insertMessage({
+          from: participants[0].id,
+          to: participants[1].id,
+          label: 'depuis la boîte de l\'hôte',
+          arrow: 'solid-arrow'
+        });
+      } else if (action === 'note' && participants.length >= 1) {
+        editor.insertNote({
+          position: 'over',
+          participants: [ participants[0].id ],
+          text: 'note de l\'hôte'
+        });
+      }
+    } catch (error) {
+      messages.textContent = String(error);
+    }
+  });
+
   // Délégué textEditor factice : un éditeur différent de la zone de
   // texte par défaut (c'est le chemin de BlockNote dans Ossie).
   const delegateToggle = document.getElementById('delegue-factice');

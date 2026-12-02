@@ -45,6 +45,17 @@
           <button id="renommer" title="update → urban-sequence-change">Renommer le 1er message</button>
         </div>
         <div id="messages" class="messages" aria-live="polite"></div>
+        <label class="case"><input id="toolbox-hote" type="checkbox">
+          Boîte à outils de l'hôte (toolbox="none" + méthodes
+          insert*)</label>
+        <div id="barre-hote" class="fiche" hidden>
+          <strong>Boîte à outils de l'hôte</strong>
+          <div class="actions">
+            <button type="button" data-hote="participant">+ Participant</button>
+            <button type="button" data-hote="message">+ Message</button>
+            <button type="button" data-hote="note">+ Note</button>
+          </div>
+        </div>
         <label class="case"><input id="delegue-factice" type="checkbox">
           Délégué textEditor fourni par l'hôte (factice, à la place
           de la zone de texte)</label>

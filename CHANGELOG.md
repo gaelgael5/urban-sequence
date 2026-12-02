@@ -6,6 +6,33 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Ajouter et supprimer des éléments, boîte à outils (epic « Édition au
+dessin ») :
+
+- **Méthodes du contrat** : `insertParticipant` (alias validé — un
+  mot sans espace ni caractère spécial — et unique, sinon refus
+  explicite), `insertMessage` / `insertNote` (participants
+  existants exigés, `UNKNOWN_ID` sinon ; `after` = id, sinon à la
+  fin), `remove(ids)` — un bloc part avec son contenu, un
+  participant avec sa déclaration, ses messages et ses notes, et
+  les **entrées d'annexe suivent**. Le nouvel élément est
+  sélectionné et l'événement de sélection émis.
+- NB : `remove()` **sans argument** reste le `remove()` du DOM
+  (l'élément se détache de la page) — `<urban-sequence>` est un
+  HTMLElement ; le `remove(ids)` du contrat prend toujours un
+  tableau.
+- **Boîte à outils par défaut** (`toolbox="default"`), masquée par
+  `toolbox="none"` : participant, acteur, message, réponse
+  (pointillée), note, bloc (encadre la sélection). Ajout d'un
+  message **en deux clics** sur les lignes de vie (émetteur puis
+  destinataire, Échap annule), insertion après l'élément
+  sélectionné sinon à la fin.
+- **Touche Suppr** : supprime la sélection ; un participant qui a
+  des messages demande **confirmation** et part avec eux. En
+  `readonly` : tout refuse (`READONLY`), boîte à outils masquée.
+- Démonstration : case « Boîte à outils de l'hôte »
+  (`toolbox="none"` + méthodes `insert*`).
+
 Encadrer une sélection dans un bloc (epic « Édition au dessin ») :
 
 - **`wrap(ids, type, label?)`** : encadre une sélection **continue

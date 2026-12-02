@@ -207,6 +207,47 @@ const COMPONENT_CSS = `
   background: var(--urban-sequence-surface, #ffffff);
   color: var(--urban-sequence-text, #13232e);
 }
+.us-toolbox {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  background: var(--urban-sequence-surface, #ffffff);
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+}
+.us-toolbox button {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  padding: 3px 8px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-toolbox button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.us-insert-hint {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 5px 10px;
+  background: var(--urban-sequence-accent, #0f5c55);
+  color: var(--urban-sequence-surface, #ffffff);
+  border-radius: 4px;
+  font-size: 12px;
+}
 .us-wrap-bar {
   position: absolute;
   top: 6px;
@@ -472,6 +513,37 @@ function DescriptionSection(props: {
     <div className="us-field">
       <span>Description (Markdown)</span>
       <div ref={ref} />
+    </div>
+  );
+}
+
+/** Boîte à outils par défaut (contrat : boite_a_outils), masquée
+ * par toolbox="none" — l'hôte branche alors la sienne sur les
+ * méthodes insert* / wrap. */
+function Toolbox(props: {
+  canWrapSelection: boolean;
+  onAction: (action: 'participant' | 'actor' | 'message'
+    | 'reply' | 'note' | 'block') => void;
+}) {
+  const button = (
+    action: Parameters<typeof props.onAction>[0],
+    name: string,
+    enabled = true
+  ) => (
+    <button type="button" disabled={!enabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onAction(action);
+      }}>{name}</button>
+  );
+  return (
+    <div className="us-toolbox" aria-label="Boîte à outils">
+      {button('participant', 'Participant')}
+      {button('actor', 'Acteur')}
+      {button('message', 'Message')}
+      {button('reply', 'Réponse')}
+      {button('note', 'Note')}
+      {button('block', 'Bloc (sélection)', props.canWrapSelection)}
     </div>
   );
 }
@@ -753,11 +825,15 @@ function View(props: {
   } | null;
   moveHint: number | null;
   wrapBar: { count: number; canWrap: boolean } | null;
+  toolbox: { canWrapSelection: boolean } | null;
+  insertHint: string | null;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
   onMoveHover: (direction: -1 | 1 | null) => void;
   onWrap: (type: string, label: string) => void;
+  onToolbox: (action: 'participant' | 'actor' | 'message'
+    | 'reply' | 'note' | 'block') => void;
   onUnwrap: (blockId: string) => void;
   onAddBranch: (blockId: string) => void;
   onRemoveBranch: (blockId: string, branchIndex: number) => void;
@@ -830,6 +906,15 @@ function View(props: {
               onWrap={props.onWrap}
             />
           )}
+          {props.toolbox !== null && (
+            <Toolbox
+              canWrapSelection={props.toolbox.canWrapSelection}
+              onAction={props.onToolbox}
+            />
+          )}
+          {props.insertHint !== null && (
+            <div className="us-insert-hint">{props.insertHint}</div>
+          )}
           {props.propsWindow !== null && props.windowItem !== null && (
             <PropertyWindow
               item={props.windowItem}
@@ -888,7 +973,7 @@ const measure = createMeasurer();
  * propre composant).
  */
 export class UrbanSequenceElement extends HTMLElement {
-  static readonly observedAttributes = [ 'view', 'readonly' ];
+  static readonly observedAttributes = [ 'view', 'readonly', 'toolbox' ];
 
   #container: HTMLDivElement;
   #root: Root | null = null;
@@ -907,6 +992,11 @@ export class UrbanSequenceElement extends HTMLElement {
   #lastLayout: Layout | null = null;
   #delegates: UrbanSequenceDelegates = {};
   #moveHint: number | null = null;
+  #pendingInsert: {
+    arrow: ArrowKind;
+    step: 'from' | 'to';
+    from?: string;
+  } | null = null;
 
   constructor() {
     super();
@@ -976,9 +1066,20 @@ export class UrbanSequenceElement extends HTMLElement {
         moveControls={this.#moveControls()}
         moveHint={this.#moveHint}
         wrapBar={this.#wrapBar()}
+        toolbox={this.#doc !== null && !this.readonly
+          && this.toolbox === 'default'
+          ? { canWrapSelection: this.#selection.length > 0
+              && this.#doc.canWrap(this.#selection) }
+          : null}
+        insertHint={this.#pendingInsert === null
+          ? null
+          : (this.#pendingInsert.step === 'from'
+            ? 'Cliquez l\u2019émetteur (ligne de vie) — Échap pour annuler'
+            : 'Cliquez le destinataire — Échap pour annuler')}
         onSourceChange={(value) => this.#onSourceChange(value)}
         onDescription={(id, value) => this.#setDescription(id, value)}
         onWrap={(type, label) => this.wrap(this.#selection, type, label)}
+        onToolbox={(action) => this.#toolboxAction(action)}
         onUnwrap={(blockId) => this.unwrap(blockId)}
         onAddBranch={(blockId) => this.addBranch(blockId, '')}
         onRemoveBranch={(blockId, branchIndex) =>
@@ -1227,6 +1328,190 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#moveItem(id, 1);
   }
 
+  // ------------------------------------------- insertion / suppression
+
+  /** Insère une déclaration de participant (contrat). */
+  insertParticipant(options: {
+    id: string;
+    label?: string;
+    type?: 'participant' | 'actor';
+    index?: number;
+  }): void {
+    const doc = this.#guardWrite(options?.id);
+    doc.insertParticipant(options);
+    this.#afterStructuralChange();
+    this.#applySelection([ options.id ], { emit: true });
+  }
+
+  /** Insère un message (contrat) — after = id, sinon à la fin. */
+  insertMessage(options: {
+    from: string;
+    to: string;
+    label?: string;
+    arrow?: ArrowKind;
+    after?: string;
+  }): void {
+    const doc = this.#guardWrite();
+    let id: string;
+    try {
+      id = doc.insertMessage(options);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: error.id
+        });
+      }
+      throw error;
+    }
+    this.#afterStructuralChange();
+    this.#applySelection([ id ], { emit: true });
+  }
+
+  /** Insère une note (contrat). */
+  insertNote(options: {
+    position: 'left' | 'right' | 'over';
+    participants: string[];
+    text?: string;
+    after?: string;
+  }): void {
+    const doc = this.#guardWrite();
+    let id: string;
+    try {
+      id = doc.insertNote(options);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: error.id
+        });
+      }
+      throw error;
+    }
+    this.#afterStructuralChange();
+    this.#applySelection([ id ], { emit: true });
+  }
+
+  /** Supprime des éléments (contrat : remove). Un participant part
+   * avec ses messages et notes — la boîte à outils demande
+   * confirmation avant. ATTENTION : sans argument, c'est le
+   * remove() du DOM (l'élément se détache de la page), car
+   * <urban-sequence> est un HTMLElement. */
+  remove(ids?: string[]): void {
+    if (ids === undefined) {
+      super.remove();
+      return;
+    }
+    const doc = this.#guardWrite(ids[0]);
+    try {
+      doc.remove([ ...ids ]);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: error.id
+        });
+      }
+      throw error;
+    }
+    this.#propsWindow = null;
+    this.#anchor = null;
+    this.#afterStructuralChange();
+    const known = this.#modelIds();
+    this.#applySelection(
+      this.#selection.filter((id) => known.has(id)), { emit: false });
+  }
+
+  /** Après le dernier élément sélectionné, sinon à la fin. */
+  #insertAfterId(): string | undefined {
+    const last = this.#selection[this.#selection.length - 1];
+    if (last === undefined || this.#doc === null) {
+      return undefined;
+    }
+    // un participant n'est pas un point d'insertion
+    const model = this.getModel();
+    return model.items.some((item) => item.id === last)
+      ? last
+      : undefined;
+  }
+
+  /** Prochain alias libre pour la boîte à outils (P1, P2…). */
+  #freeAlias(prefix: string): string {
+    const known = this.#modelIds();
+    for (let i = 1; ; i++) {
+      const candidate = `${ prefix }${ i }`;
+      if (!known.has(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  #toolboxAction(action: 'participant' | 'actor' | 'message'
+    | 'reply' | 'note' | 'block'): void {
+    if (this.#doc === null || this.readonly) {
+      return;
+    }
+    if (action === 'participant' || action === 'actor') {
+      const alias = this.#freeAlias('P');
+      this.insertParticipant({
+        id: alias,
+        label: (action === 'actor' ? 'Acteur ' : 'Participant ')
+          + alias.slice(1),
+        type: action === 'actor' ? 'actor' : 'participant'
+      });
+      return;
+    }
+    if (action === 'message' || action === 'reply') {
+      if (this.getModel().participants.length === 0) {
+        return;
+      }
+      this.#pendingInsert = {
+        arrow: action === 'reply' ? 'dotted-arrow' : 'solid-arrow',
+        step: 'from'
+      };
+      this.#render();
+      return;
+    }
+    if (action === 'note') {
+      const model = this.getModel();
+      if (model.participants.length === 0) {
+        return;
+      }
+      const selected = this.getSelection()
+        .find((item) => item.kind === 'message');
+      const target = selected !== undefined && selected.kind === 'message'
+        ? selected.from
+        : model.participants[0].id;
+      this.insertNote({
+        position: 'over',
+        participants: [ target ],
+        text: 'note',
+        after: this.#insertAfterId()
+      });
+      return;
+    }
+    // bloc : encadre la sélection courante
+    if (this.#selection.length > 0
+      && this.#doc.canWrap(this.#selection)) {
+      this.wrap(this.#selection, 'alt', '');
+    }
+  }
+
+  /** Le participant visé par un clic (boîte, bonhomme ou ligne de
+   * vie), pour le flux d'insertion de message. */
+  #participantFromTarget(target: Element): string | null {
+    const lifeline = target.closest('[data-participant]');
+    if (lifeline !== null) {
+      return lifeline.getAttribute('data-participant');
+    }
+    const group = target.closest('g[data-item-id]');
+    if (group === null || this.#doc === null) {
+      return null;
+    }
+    const id = group.getAttribute('data-item-id') as string;
+    return this.getModel().participants
+      .some((participant) => participant.id === id)
+      ? id
+      : null;
+  }
+
   // ---------------------------------------------------- encadrement
 
   /** Barre « Encadrer » : sélection non vide d'items en vue dessin. */
@@ -1388,6 +1673,33 @@ export class UrbanSequenceElement extends HTMLElement {
     if (target.closest('.urban-sequence-props') !== null) {
       return; // clic dans la fenêtre de propriétés
     }
+    if (this.#pendingInsert !== null) {
+      const participant = this.#participantFromTarget(target);
+      if (participant === null) {
+        this.#pendingInsert = null; // clic dans le vide : annulation
+        this.#render();
+        return;
+      }
+      if (this.#pendingInsert.step === 'from') {
+        this.#pendingInsert = {
+          ...this.#pendingInsert,
+          step: 'to',
+          from: participant
+        };
+        this.#render();
+        return;
+      }
+      const { from, arrow } = this.#pendingInsert;
+      this.#pendingInsert = null;
+      this.insertMessage({
+        from: from as string,
+        to: participant,
+        label: 'message',
+        arrow,
+        after: this.#insertAfterId()
+      });
+      return;
+    }
     const group = target.closest('g[data-item-id]');
     if (group === null) {
       // clic dans le vide : désélection (items vide)
@@ -1420,8 +1732,30 @@ export class UrbanSequenceElement extends HTMLElement {
   #onDiagramKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
     if (event.key === 'Escape') {
       event.preventDefault();
+      if (this.#pendingInsert !== null) {
+        this.#pendingInsert = null;
+        this.#render();
+        return;
+      }
       this.#anchor = null;
       this.#applySelection([], { emit: true });
+      return;
+    }
+    if (event.key === 'Delete' && this.#selection.length > 0
+      && !this.readonly && this.#doc !== null) {
+      event.preventDefault();
+      const doc = this.#doc;
+      const participants = new Set(
+        this.getModel().participants.map((entry) => entry.id));
+      const linked = this.#selection
+        .filter((id) => participants.has(id))
+        .reduce((total, id) => total + doc.participantUsage(id), 0);
+      if (linked > 0 && !window.confirm(
+        `Supprimer aussi ${ linked } message(s) ou note(s) lié(s) `
+        + 'aux participants sélectionnés ?')) {
+        return;
+      }
+      this.remove([ ...this.#selection ]);
       return;
     }
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown')
@@ -1526,6 +1860,15 @@ export class UrbanSequenceElement extends HTMLElement {
 
   set readonly(value: boolean) {
     this.toggleAttribute('readonly', value);
+  }
+
+  /** Propriété du contrat : toolbox (default | none). */
+  get toolbox(): 'default' | 'none' {
+    return this.getAttribute('toolbox') === 'none' ? 'none' : 'default';
+  }
+
+  set toolbox(value: 'default' | 'none') {
+    this.setAttribute('toolbox', value === 'none' ? 'none' : 'default');
   }
 
   /** Propriété du contrat : view (diagram | source). */

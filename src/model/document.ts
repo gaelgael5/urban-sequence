@@ -33,6 +33,7 @@ import type {
   IdTag,
   MessageNode,
   NoteNode,
+  ParticipantNode,
   ParseSuccess
 } from './parse.ts';
 
@@ -929,5 +930,297 @@ export class SequenceDocument {
     const [ removed ] = node.branches.splice(branchIndex, 1);
     node.branches[branchIndex - 1].children.push(...removed.children);
     this.#modified = true;
+  }
+
+  // ------------------------------------------- insertion / suppression
+
+  /** Alias Mermaid valable : un mot, sans espace ni < > : , ; « % ». */
+  static #ALIAS_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+  /** Indentation par défaut d'une ligne insérée au niveau racine. */
+  #bodyIndent(): string {
+    let indent = '  ';
+    this.#walk(this.#nodes, (node) => {
+      if (node.kind === 'participant') {
+        indent = node.indent;
+      }
+    });
+    return indent;
+  }
+
+  /** Insère une déclaration de participant (contrat). `index` :
+   * position parmi les participants déclarés (défaut : à la fin). */
+  insertParticipant(options: {
+    id: string;
+    label?: string;
+    type?: 'participant' | 'actor';
+    index?: number;
+  }): void {
+    const alias = options.id;
+    if (typeof alias !== 'string'
+      || !SequenceDocument.#ALIAS_RE.test(alias)) {
+      throw new TypeError(
+        `identifiant de participant invalide : « ${ String(alias) } » `
+        + '(un mot, sans espace ni caractère spécial)');
+    }
+    if (this.#modelIds().has(alias)) {
+      throw new TypeError(
+        `identifiant déjà pris : « ${ alias } »`);
+    }
+    const label = options.label ?? alias;
+    const keyword = options.type === 'actor' ? 'actor' : 'participant';
+    const indent = this.#bodyIndent();
+    const node: ParticipantNode = {
+      kind: 'participant',
+      raw: `${ indent }${ keyword } ${ alias }`
+        + (label === alias ? '' : ` as ${ label }`),
+      indent,
+      keyword,
+      alias,
+      label,
+      hasAs: label !== alias,
+      dirty: false
+    };
+    // position : avant le (index)-ième participant déclaré, sinon
+    // après la dernière déclaration (ou l'en-tête / autonumber)
+    const declarations: number[] = [];
+    let headerIndex = 0;
+    for (let i = 0; i < this.#nodes.length; i++) {
+      const existing = this.#nodes[i];
+      if (existing.kind === 'participant') {
+        declarations.push(i);
+      } else if (existing.kind === 'autonumber'
+        || (existing.kind === 'raw'
+          && /^\s*sequenceDiagram\s*$/.test(existing.raw))) {
+        headerIndex = i;
+      }
+    }
+    let position: number;
+    if (options.index !== undefined
+      && options.index >= 0 && options.index < declarations.length) {
+      position = declarations[options.index];
+    } else if (declarations.length > 0) {
+      position = declarations[declarations.length - 1] + 1;
+    } else {
+      position = headerIndex + 1;
+    }
+    this.#nodes.splice(position, 0, node);
+    this.#index.set(alias, node);
+    this.#modified = true;
+  }
+
+  /** Vérifie qu'un participant existe (déclaré ou implicite). */
+  #requireParticipant(id: string): void {
+    if (!this.#modelIds().has(id)
+      || this.#index.get(id)?.kind === 'message'
+      || this.#index.get(id)?.kind === 'note'
+      || this.#index.get(id)?.kind === 'block') {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `participant inconnu : « ${ id } »`, { id });
+    }
+  }
+
+  /** Point d'insertion : après l'élément `after`, sinon fin du
+   * diagramme (niveau racine). */
+  #insertionPoint(after?: string): { container: CstNode[]; at: number } {
+    if (after !== undefined) {
+      const location = this.#locate(after);
+      if (location === null) {
+        throw new UrbanSequenceError(
+          'UNKNOWN_ID', `identifiant inconnu : « ${ after } »`,
+          { id: after });
+      }
+      return {
+        container: location.container,
+        at: location.index + 1
+      };
+    }
+    return { container: this.#nodes, at: this.#nodes.length };
+  }
+
+  /** Insère un message (contrat) ; rend son identifiant. */
+  insertMessage(options: {
+    from: string;
+    to: string;
+    label?: string;
+    arrow?: ArrowKind;
+    after?: string;
+  }): string {
+    this.#requireParticipant(options.from);
+    this.#requireParticipant(options.to);
+    const token = ARROW_TOKEN[options.arrow ?? 'solid-arrow'];
+    if (token === undefined) {
+      throw new TypeError(
+        `type de flèche inconnu : « ${ String(options.arrow) } »`);
+    }
+    const point = this.#insertionPoint(options.after);
+    const indent = point.container === this.#nodes
+      ? this.#bodyIndent()
+      : (point.at > 0 && point.container[point.at - 1] !== undefined
+        && SequenceDocument.#isMovable(point.container[point.at - 1])
+        ? this.#indentOf(point.container[point.at - 1] as
+          MessageNode | NoteNode | BlockNode)
+        : this.#bodyIndent() + '  ');
+    const label = options.label ?? '';
+    const id = generateId('message', this.#modelIds(),
+      `insert:${ options.from }:${ options.to }:${ label }`);
+    const leftRaw = `${ indent }${ options.from }${ token }`
+      + options.to;
+    const node: MessageNode = {
+      kind: 'message',
+      raw: `${ leftRaw }: ${ label }`,
+      leftRaw,
+      indent,
+      idTag: { raw: null, id, regenerated: false },
+      from: options.from,
+      arrow: token,
+      activation: '',
+      to: options.to,
+      label,
+      dirty: false
+    };
+    point.container.splice(point.at, 0, node);
+    this.#index.set(id, node);
+    this.#modified = true;
+    return id;
+  }
+
+  #indentOf(node: MessageNode | NoteNode | BlockNode): string {
+    return node.kind === 'block'
+      ? node.branches[0].indent
+      : node.indent;
+  }
+
+  /** Insère une note (contrat) ; rend son identifiant. */
+  insertNote(options: {
+    position: 'left' | 'right' | 'over';
+    participants: string[];
+    text?: string;
+    after?: string;
+  }): string {
+    if (options.position !== 'left' && options.position !== 'right'
+      && options.position !== 'over') {
+      throw new TypeError(
+        `position inconnue : « ${ String(options.position) } »`);
+    }
+    if (!Array.isArray(options.participants)
+      || options.participants.length === 0) {
+      throw new TypeError('participants : liste non vide attendue');
+    }
+    for (const participant of options.participants) {
+      this.#requireParticipant(participant);
+    }
+    const point = this.#insertionPoint(options.after);
+    const indent = this.#bodyIndent();
+    const text = options.text ?? '';
+    const id = generateId('note', this.#modelIds(),
+      `insert:note:${ options.participants.join(',') }:${ text }`);
+    const position = options.position === 'over'
+      ? 'over'
+      : `${ options.position } of`;
+    const leftRaw = `${ indent }Note ${ position } `
+      + options.participants.join(',');
+    const node: NoteNode = {
+      kind: 'note',
+      raw: `${ leftRaw }: ${ text }`,
+      leftRaw,
+      indent,
+      idTag: { raw: null, id, regenerated: false },
+      position: options.position,
+      participants: [ ...options.participants ],
+      text,
+      dirty: false
+    };
+    point.container.splice(point.at, 0, node);
+    this.#index.set(id, node);
+    this.#modified = true;
+    return id;
+  }
+
+  /** Les identifiants d'un sous-arbre (bloc compris). */
+  #collectIds(node: CstNode, into: Set<string>): void {
+    if (node.kind === 'participant') {
+      into.add(node.alias);
+      return;
+    }
+    if (!SequenceDocument.#isMovable(node)) {
+      return;
+    }
+    into.add(node.idTag.id);
+    if (node.kind === 'block') {
+      for (const branch of node.branches) {
+        for (const child of branch.children) {
+          this.#collectIds(child, into);
+        }
+      }
+    }
+  }
+
+  /** Supprime des éléments (contrat : remove). Un bloc part avec son
+   * contenu ; un participant part avec sa déclaration, ses messages
+   * et ses notes ; les entrées d'annexe suivent. */
+  remove(ids: string[]): void {
+    const gone = new Set<string>();
+    for (const id of ids) {
+      if (!this.#modelIds().has(id)) {
+        throw new UrbanSequenceError(
+          'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
+      }
+    }
+    const removeNode = (id: string) => {
+      const location = this.#locate(id);
+      if (location !== null) {
+        const [ node ] = location.container.splice(location.index, 1);
+        this.#collectIds(node, gone);
+        return;
+      }
+      // participant : déclaration (si présente) + messages + notes
+      gone.add(id);
+      const prune = (nodes: CstNode[]) => {
+        for (let i = nodes.length - 1; i >= 0; i--) {
+          const node = nodes[i];
+          if (node.kind === 'participant' && node.alias === id) {
+            nodes.splice(i, 1);
+          } else if (node.kind === 'message'
+            && (node.from === id || node.to === id)) {
+            this.#collectIds(node, gone);
+            nodes.splice(i, 1);
+          } else if (node.kind === 'note'
+            && node.participants.includes(id)) {
+            this.#collectIds(node, gone);
+            nodes.splice(i, 1);
+          } else if (node.kind === 'block') {
+            for (const branch of node.branches) {
+              prune(branch.children);
+            }
+          }
+        }
+      };
+      prune(this.#nodes);
+    };
+    for (const id of ids) {
+      if (!gone.has(id)) {
+        removeNode(id);
+      }
+    }
+    for (const id of gone) {
+      this.#index.delete(id);
+      delete this.#extend.items[id];
+    }
+    this.#modified = true;
+  }
+
+  /** Les messages et notes qui impliquent un participant (pour la
+   * confirmation de suppression côté interface). */
+  participantUsage(id: string): number {
+    let count = 0;
+    this.#walk(this.#nodes, (node) => {
+      if ((node.kind === 'message'
+        && (node.from === id || node.to === id))
+        || (node.kind === 'note' && node.participants.includes(id))) {
+        count++;
+      }
+    });
+    return count;
   }
 }
