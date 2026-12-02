@@ -21,8 +21,8 @@ compatible) :
 - **appui maintenu** sur une ligne de vie (300 ms) ou début de
   glissement : les éléments sous la place d'insertion **s'écartent
   d'environ 1 cm** (une ligne fantôme s'ouvre dans la mise en page, les
-  blocs s'agrandissent), la flèche provisoire s'y loge et l'écart suit
-  le pointeur ; la ligne de vie visée est mise en évidence. Un appui
+  blocs s'agrandissent), la flèche provisoire suit le curseur, à sa hauteur, et l'écart
+  qui suit le pointeur montre la place où le message atterrira ; la ligne de vie visée est mise en évidence. Un appui
   long relâché sans glisser n'ajoute rien ;
 - un appui sur la boîte d'un participant ou à moins de 8 px de sa
   ligne de vie démarre un tracé, ailleurs dans le vide un lasso : les
