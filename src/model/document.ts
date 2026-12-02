@@ -103,7 +103,8 @@ export interface UpdatePatch {
   type?: string;
   /** bloc : libellés par branche, positionnels. */
   branches?: Array<{ label?: string } | null | undefined>;
-  extend?: ExtendEntry;
+  /** fusion clé à clé dans l'entrée d'annexe ; null retire la clé. */
+  extend?: Record<string, unknown>;
 }
 
 const ARROW_TOKEN = Object.fromEntries(
@@ -598,11 +599,22 @@ export class SequenceDocument {
           break;
         }
         case 'extend': {
-          const entry = patch.extend as ExtendEntry;
-          this.#extend.items[id] = {
-            ...this.#extend.items[id],
-            ...JSON.parse(JSON.stringify(entry)) as ExtendEntry
-          };
+          // fusion clé à clé ; null retire la clé, une entrée sans
+          // clé disparaît de l'annexe
+          const entry = patch.extend as Record<string, unknown>;
+          const merged: ExtendEntry = { ...this.#extend.items[id] };
+          for (const [ field, value ] of Object.entries(entry)) {
+            if (value === null) {
+              delete merged[field];
+            } else {
+              merged[field] = JSON.parse(JSON.stringify(value));
+            }
+          }
+          if (Object.keys(merged).length === 0) {
+            delete this.#extend.items[id];
+          } else {
+            this.#extend.items[id] = merged;
+          }
           changed = true;
           break;
         }

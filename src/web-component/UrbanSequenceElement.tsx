@@ -10,7 +10,9 @@ import {
   type SelectDetail,
   type SequenceExtend,
   type SequenceModel,
-  type SequenceSource
+  type SequenceSource,
+  type TextEditorDelegate,
+  type UrbanSequenceDelegates
 } from '../contract/types.ts';
 import {
   ERROR_EVENT,
@@ -193,6 +195,26 @@ const COMPONENT_CSS = `
   font-style: italic;
   margin-top: 6px;
 }
+.us-description-area {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 72px;
+  resize: vertical;
+  font: inherit;
+  padding: 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+}
+.us-description-static {
+  white-space: pre-wrap;
+  border: 1px dashed var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  padding: 6px;
+  max-height: 120px;
+  overflow: auto;
+}
 `;
 
 type DiagramState =
@@ -291,6 +313,74 @@ function NoteParticipantsField(props: {
   );
 }
 
+/** Délégué par défaut du contrat : une zone de texte simple. */
+const defaultTextEditor: TextEditorDelegate = (container, options) => {
+  const textarea = document.createElement('textarea');
+  textarea.className = 'us-description-area';
+  textarea.value = options.value;
+  textarea.rows = 4;
+  textarea.addEventListener('input',
+    () => options.onChange(textarea.value));
+  container.appendChild(textarea);
+  return () => textarea.remove();
+};
+
+/** Section « Description (Markdown) » : monte le délégué textEditor
+ * de l'hôte (ou la zone de texte par défaut) et appelle son dispose
+ * quand la sélection change ou que la fenêtre se ferme. */
+function DescriptionSection(props: {
+  item: Item;
+  delegate: TextEditorDelegate | undefined;
+  readOnly: boolean;
+  onChange: (id: string, value: string) => void;
+}) {
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  const description = typeof props.item.extend.description === 'string'
+    ? props.item.extend.description
+    : '';
+  const { item, delegate, readOnly, onChange } = props;
+  React.useEffect(() => {
+    const container = ref.current;
+    if (container === null || readOnly) {
+      return undefined;
+    }
+    const editor = delegate ?? defaultTextEditor;
+    const dispose = editor(container, {
+      value: typeof item.extend.description === 'string'
+        ? item.extend.description
+        : '',
+      onChange: (value) => onChange(item.id, value),
+      item
+    });
+    return () => {
+      try {
+        if (typeof dispose === 'function') {
+          dispose();
+        }
+      } finally {
+        container.replaceChildren();
+      }
+    };
+    // remonté seulement quand l'élément ou le délégué change
+  }, [ item.id, delegate, readOnly ]);
+  if (readOnly) {
+    return (
+      <div className="us-field">
+        <span>Description (Markdown)</span>
+        <div className="us-description-static">
+          {description === '' ? '—' : description}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="us-field">
+      <span>Description (Markdown)</span>
+      <div ref={ref} />
+    </div>
+  );
+}
+
 function PropertyWindow(props: {
   item: Item;
   participants: Participant[];
@@ -298,7 +388,9 @@ function PropertyWindow(props: {
   readOnly: boolean;
   x: number;
   y: number;
+  textEditor: TextEditorDelegate | undefined;
   onApply: (id: string, patch: UpdatePatch) => void;
+  onDescription: (id: string, value: string) => void;
   onClose: () => void;
 }) {
   const { item, readOnly } = props;
@@ -440,6 +532,12 @@ function PropertyWindow(props: {
           onClick={props.onClose}>✕</button>
       </header>
       {fields}
+      <DescriptionSection
+        item={item}
+        delegate={props.textEditor}
+        readOnly={readOnly}
+        onChange={props.onDescription}
+      />
       {hint !== null && <div className="us-hint">{hint}</div>}
       {readOnly && <div className="us-hint">Lecture seule.</div>}
     </div>
@@ -456,7 +554,9 @@ function View(props: {
   windowItem: Item | null;
   participants: Participant[];
   declared: boolean;
+  textEditor: TextEditorDelegate | undefined;
   onSourceChange: (value: string) => void;
+  onDescription: (id: string, value: string) => void;
   onDiagramClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onDiagramKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   onApply: (id: string, patch: UpdatePatch) => void;
@@ -511,7 +611,9 @@ function View(props: {
             readOnly={props.readOnly}
             x={props.propsWindow.x}
             y={props.propsWindow.y}
+            textEditor={props.textEditor}
             onApply={props.onApply}
+            onDescription={props.onDescription}
             onClose={props.onCloseWindow}
           />
         )}
@@ -572,6 +674,7 @@ export class UrbanSequenceElement extends HTMLElement {
   #anchor: string | null = null;
   #propsWindow: PropsWindowState | null = null;
   #lastLayout: Layout | null = null;
+  #delegates: UrbanSequenceDelegates = {};
 
   constructor() {
     super();
@@ -637,7 +740,9 @@ export class UrbanSequenceElement extends HTMLElement {
         declared={windowItem !== null && this.#doc !== null
           && (windowItem.kind !== 'participant'
             || this.#doc.isDeclaredParticipant(windowItem.id))}
+        textEditor={this.#delegates.textEditor}
         onSourceChange={(value) => this.#onSourceChange(value)}
+        onDescription={(id, value) => this.#setDescription(id, value)}
         onDiagramClick={(event) => this.#onDiagramClick(event)}
         onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
         onApply={(id, patch) => this.update(id, patch)}
@@ -888,6 +993,24 @@ export class UrbanSequenceElement extends HTMLElement {
   }
 
   // ------------------------------------------------------ contrat
+
+  /** Délégués facultatifs du contrat (textEditor…). */
+  get delegates(): UrbanSequenceDelegates {
+    return this.#delegates;
+  }
+
+  set delegates(value: UrbanSequenceDelegates) {
+    this.#delegates = value ?? {};
+    this.#render();
+  }
+
+  /** Écrit la description Markdown d'un item dans l'annexe ; vide,
+   * la clé est retirée (l'entrée disparaît si plus aucune clé). */
+  #setDescription(id: string, value: string): void {
+    this.update(id, {
+      extend: { description: value.trim() === '' ? null : value }
+    });
+  }
 
   /** Propriété du contrat : readonly (reflétée sur l'attribut). */
   get readonly(): boolean {

@@ -153,6 +153,25 @@ main {
   padding: 0;
 }
 
+.delegue-editeur {
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.delegue-editeur textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.delegue-editeur small {
+  color: var(--muted);
+}
+
 .fiche button {
   font: inherit;
   padding: 4px 10px;

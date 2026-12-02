@@ -38,6 +38,7 @@ const NUMBER_R = 9;
 
 export interface ColumnLayout {
   id: string;
+  descriptionHint?: string;
   type: 'participant' | 'actor';
   lines: string[];
   cx: number;
@@ -48,6 +49,7 @@ export interface ColumnLayout {
 export interface MessageShape {
   kind: 'message';
   id: string;
+  descriptionHint?: string;
   lines: string[];
   number: number | null;
   fromX: number;
@@ -62,6 +64,7 @@ export interface MessageShape {
 export interface NoteShape {
   kind: 'note';
   id: string;
+  descriptionHint?: string;
   lines: string[];
   x: number;
   y: number;
@@ -72,6 +75,7 @@ export interface NoteShape {
 export interface BlockShape {
   kind: 'block';
   id: string;
+  descriptionHint?: string;
   type: string;
   label: string;
   x: number;
@@ -108,6 +112,21 @@ interface Fonts {
   bold: string;
 }
 
+/** Début de la description d'un item (annexe), en texte brut, pour
+ * le repère au survol. */
+function hintOf(item: { extend: Record<string, unknown> }):
+string | undefined {
+  const description = item.extend['description'];
+  if (typeof description !== 'string' || description.trim() === '') {
+    return undefined;
+  }
+  const plain = description
+    .replace(/[#*_`>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > 90 ? plain.slice(0, 89) + '…' : plain;
+}
+
 export function layoutDiagram(
   model: RenderModel,
   fontFamily: string,
@@ -130,6 +149,7 @@ export function layoutDiagram(
       maxLineWidth(lines, fonts.bold, measure) + 2 * BOX_PAD_X);
     return {
       id: participant.id,
+      descriptionHint: hintOf(participant),
       type: participant.type,
       lines,
       cx: 0,
@@ -305,6 +325,7 @@ export function layoutDiagram(
           messages.push({
             kind: 'message',
             id: row.item.id,
+            descriptionHint: hintOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],
@@ -321,6 +342,7 @@ export function layoutDiagram(
           messages.push({
             kind: 'message',
             id: row.item.id,
+            descriptionHint: hintOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],
@@ -355,6 +377,7 @@ export function layoutDiagram(
         notes.push({
           kind: 'note',
           id: row.item.id,
+          descriptionHint: hintOf(row.item),
           lines,
           x,
           y,
@@ -389,6 +412,7 @@ export function layoutDiagram(
         blocks.push({
           kind: 'block',
           id: row.item.id,
+          descriptionHint: hintOf(row.item),
           type: row.item.type,
           label: row.branches[0].label,
           x: x1,

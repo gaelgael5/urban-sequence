@@ -134,6 +134,34 @@ export async function wire(mod, { fixturesBase }) {
       extendToYaml(editor.getSource().extend), 'text/yaml');
   });
 
+  // Délégué textEditor factice : un éditeur différent de la zone de
+  // texte par défaut (c'est le chemin de BlockNote dans Ossie).
+  const delegateToggle = document.getElementById('delegue-factice');
+  delegateToggle.addEventListener('change', () => {
+    editor.delegates = delegateToggle.checked
+      ? {
+        textEditor: (container, { value, onChange }) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'delegue-editeur';
+          const titre = document.createElement('div');
+          titre.textContent = 'Éditeur de l\'hôte (factice)';
+          const area = document.createElement('textarea');
+          area.value = value;
+          area.rows = 3;
+          const compteur = document.createElement('small');
+          compteur.textContent = value.length + ' caractères';
+          area.addEventListener('input', () => {
+            onChange(area.value);
+            compteur.textContent = area.value.length + ' caractères';
+          });
+          wrap.append(titre, area, compteur);
+          container.appendChild(wrap);
+          return () => wrap.remove();
+        }
+      }
+      : {};
+  });
+
   // Hôte factice (critère du ticket sélection) : coché, il appelle
   // preventDefault() et affiche sa propre fiche à la place de la
   // fenêtre intégrée — c'est le chemin de la property grid d'Ossie.

@@ -6,6 +6,27 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Description Markdown par le délégué textEditor (epic « Édition au
+dessin ») :
+
+- **Section « Description (Markdown) »** dans la fenêtre intégrée :
+  monte le **délégué `textEditor`** du contrat
+  (`element.delegates = { textEditor }` —
+  `(container, { value, onChange, item }) => dispose`) ou, par
+  défaut, une zone de texte simple. `onChange` écrit dans l'annexe
+  (`items.<id>.description`) et émet `urban-sequence-change` ;
+  `dispose` est appelé quand la sélection change ou que la fenêtre
+  se ferme. Aucune dépendance BlockNote.
+- Description **vidée** : la clé `description` est retirée de
+  l'annexe, l'entrée disparaît si elle n'a plus aucune clé (dans un
+  patch `extend`, une valeur `null` retire la clé).
+- **Repère discret** (point accent) sur les éléments qui portent une
+  description — messages, notes, blocs, participants — avec le début
+  du texte en info-bulle. En `readonly`, la description s'affiche
+  sans éditeur.
+- Démonstration : case « Délégué textEditor factice » (éditeur de
+  l'hôte différent du défaut).
+
 Sélection remontée à l'hôte et fenêtre de propriétés (epic
 « Édition au dessin ») :
 

@@ -88,6 +88,19 @@ function messageSvg(message: MessageShape, attrs: string): string {
       + `${ markerAttr }/>`);
   }
 
+  if (message.descriptionHint !== undefined) {
+    const cx = message.self
+      ? message.fromX + SELF_LOOP_W
+      : (message.fromX + message.toX) / 2;
+    const cy = message.self
+      ? message.y + SELF_LOOP_H
+      : message.y;
+    parts.push(
+      `<g class="us-desc"><title>${ esc(message.descriptionHint) }`
+      + `</title><circle class="us-desc-dot" cx="${ cx }" `
+      + `cy="${ cy }" r="3.5"/></g>`);
+  }
+
   if (message.number !== null) {
     const direction = message.self || message.toX >= message.fromX ? 1 : -1;
     const cx = message.fromX + direction * (NUMBER_R + 2);
@@ -126,6 +139,14 @@ export function renderSvg(
   const groupAttrs = (id: string) =>
     `data-item-id="${ esc(id) }"`
     + (selected.has(id) ? ' class="us-selected"' : '');
+  // repère discret sur les éléments qui portent une description
+  // (annexe) : point accent + info-bulle avec le début du texte
+  const descDot = (hint: string | undefined, cx: number, cy: number) =>
+    hint === undefined
+      ? ''
+      : `<g class="us-desc"><title>${ esc(hint) }</title>`
+        + `<circle class="us-desc-dot" cx="${ cx }" cy="${ cy }" `
+        + 'r="3.5"/></g>';
   const actorExtra = layout.lifelineTop - layout.headerY
     - layout.columns[0].boxH;
 
@@ -184,6 +205,8 @@ export function renderSvg(
     + `g.us-selected .us-part-box,g.us-selected .us-note,`
     + `g.us-selected .us-block{stroke:${ palette.accent };`
     + 'stroke-width:1.8;}'
+    + `.us-desc-dot{fill:${ palette.accent };stroke:${ palette.surface };`
+    + 'stroke-width:1;}'
     + `g.us-selected .us-actor-figure line,`
     + `g.us-selected .us-actor-figure circle{`
     + `stroke:${ palette.accent };stroke-width:2;}`
@@ -236,6 +259,8 @@ export function renderSvg(
         `<text class="us-block-label" x="${ block.x + tagW + 10 }" `
         + `y="${ block.y + 13 }">[${ esc(block.label) }]</text>`);
     }
+    parts.push(descDot(block.descriptionHint,
+      block.x + block.w - 1, block.y + 1));
     for (const separator of block.separators) {
       parts.push(
         `<line class="us-separator" x1="${ block.x }" `
@@ -258,6 +283,7 @@ export function renderSvg(
       + textLines(note.lines, note.x + note.w / 2,
         note.y + (note.h - note.lines.length * LINE_H) / 2,
         'middle', 'us-note-text')
+      + descDot(note.descriptionHint, note.x + note.w - 1, note.y + 1)
       + '</g>');
   }
 
@@ -293,6 +319,10 @@ export function renderSvg(
           + `x="${ column.cx - column.boxW / 2 }" `
           + `y="${ baseY + actorExtra }" width="${ column.boxW }" `
           + `height="${ column.boxH }" rx="4"/>`);
+        if (baseY === layout.headerY) {
+          parts.push(descDot(column.descriptionHint,
+            column.cx + column.boxW / 2 - 1, baseY + actorExtra + 1));
+        }
         parts.push(textLines(column.lines, column.cx,
           baseY + actorExtra
             + (column.boxH - column.lines.length * LINE_H) / 2,
