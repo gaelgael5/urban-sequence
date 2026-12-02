@@ -33,7 +33,7 @@ const ROW_GAP = 14;
 export const SELF_LOOP_W = 30;
 export const SELF_LOOP_H = 18;
 const BLOCK_INSET = 8;
-const TAG_H = 18;
+export const TAG_H = 18;
 const NUMBER_R = 9;
 
 export interface ColumnLayout {

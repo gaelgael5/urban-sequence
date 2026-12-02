@@ -27,6 +27,7 @@ import {
   layoutDiagram,
   SELF_LOOP_H,
   SELF_LOOP_W,
+  TAG_H,
   type Layout
 } from '../render/layout.ts';
 import { createMeasurer } from '../render/measure.ts';
@@ -48,6 +49,13 @@ const MOVE_GUTTER = 32;
 /** Déplacement minimal (px) pour qu'un glissement devienne un lasso
  * plutôt qu'un clic. */
 const LASSO_THRESHOLD = 5;
+
+/** Portée d'un clic (px) : au-delà, le clic est dans le vide. */
+const CLICK_REACH = 28;
+
+/** Pénalité (px) de la ligne de vie face aux autres éléments : une
+ * flèche qui aboutit sur la ligne l'emporte sur le participant. */
+const LIFELINE_PENALTY = 6;
 
 /* Styles internes du composant : dans le Shadow DOM, jamais dans la
  * page hôte. Le thème passe par les variables --urban-sequence-*
@@ -990,7 +998,8 @@ function View(props: {
             onPointerDown={props.onDiagramPointer}
             onPointerMove={props.onDiagramPointer}
             onPointerUp={props.onDiagramPointer}
-            onPointerCancel={props.onDiagramPointer}>
+            onPointerCancel={props.onDiagramPointer}
+            onPointerLeave={props.onDiagramPointer}>
             <div
               className="urban-sequence-diagram"
               dangerouslySetInnerHTML={{ __html: state.svg }}
@@ -1109,6 +1118,8 @@ export class UrbanSequenceElement extends HTMLElement {
   #lassoFrame = 0;
   /** Le clic qui suit un lasso ne doit pas désélectionner. */
   #suppressClick = false;
+  /** Élément survolé (celui qu'un clic sélectionnerait). */
+  #hoverId: string | null = null;
 
   constructor() {
     super();
@@ -1943,6 +1954,18 @@ export class UrbanSequenceElement extends HTMLElement {
       return;
     }
     const start = this.#lassoStart;
+    if (event.type === 'pointermove' && this.#lassoClient === null) {
+      this.#updateHover(zone, event.target as Element,
+        event.clientX, event.clientY);
+    }
+    if (event.type === 'pointerleave') {
+      zone.style.cursor = '';
+      for (const node of zone.querySelectorAll('g.us-hover')) {
+        node.classList.remove('us-hover');
+      }
+      this.#hoverId = null;
+      return;
+    }
     if (start === null || event.pointerId !== start.pointerId) {
       return;
     }
@@ -2077,6 +2100,118 @@ export class UrbanSequenceElement extends HTMLElement {
       .map((column) => column.id);
   }
 
+  /** Élément le plus proche d'un point écran, à moins de CLICK_REACH
+   * px ; null sinon. Distances au dessin : message = sa flèche et son
+   * libellé ; note = son cadre ; bloc = son bord, son bandeau de
+   * libellé et ses séparateurs (pas son intérieur, laissé à son
+   * contenu) ; participant = ses boîtes, puis sa ligne de vie avec une
+   * pénalité (une flèche qui y aboutit l'emporte). */
+  #nearestAt(zone: HTMLElement, clientX: number, clientY: number,
+    options: { participantsOnly?: boolean } = {}): string | null {
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (layout === null || svg === null) {
+      return null;
+    }
+    const origin = svg.getBoundingClientRect();
+    const px = clientX - origin.left;
+    const py = clientY - origin.top;
+    const toRect = (x1: number, y1: number, x2: number, y2: number) =>
+      Math.hypot(Math.max(x1 - px, 0, px - x2), Math.max(y1 - py, 0, py - y2));
+    let best: string | null = null;
+    let bestDistance = CLICK_REACH;
+    const consider = (id: string, distance: number) => {
+      if (distance < bestDistance) {
+        best = id;
+        bestDistance = distance;
+      }
+    };
+    if (!options.participantsOnly) {
+      for (const message of layout.messages) {
+        const left = message.self
+          ? message.fromX : Math.min(message.fromX, message.toX);
+        const right = message.self
+          ? message.fromX + SELF_LOOP_W
+          : Math.max(message.fromX, message.toX);
+        const bottom = message.y + (message.self ? SELF_LOOP_H : 3);
+        consider(message.id, toRect(left, message.labelTop, right, bottom));
+      }
+      for (const note of layout.notes) {
+        consider(note.id,
+          toRect(note.x, note.y, note.x + note.w, note.y + note.h));
+      }
+      for (const block of layout.blocks) {
+        const x2 = block.x + block.w;
+        const y2 = block.y + block.h;
+        const inside = px >= block.x && px <= x2
+          && py >= block.y && py <= y2;
+        let distance = inside
+          ? Math.min(px - block.x, x2 - px, py - block.y, y2 - py)
+          : toRect(block.x, block.y, x2, y2);
+        if (inside && py - block.y <= TAG_H) {
+          distance = 0; // bandeau du libellé
+        }
+        for (const separator of block.separators) {
+          if (inside && py >= separator.y - 3
+            && py <= separator.y + TAG_H) {
+            distance = 0; // séparateur et libellé de la branche
+          }
+        }
+        consider(block.id, distance);
+      }
+    }
+    const height = layout.lifelineTop - layout.headerY;
+    for (const column of layout.columns) {
+      const x1 = column.cx - column.boxW / 2;
+      const x2 = column.cx + column.boxW / 2;
+      consider(column.id, Math.min(
+        toRect(x1, layout.headerY, x2, layout.headerY + height),
+        toRect(x1, layout.footerY, x2, layout.footerY + height),
+        toRect(column.cx, layout.lifelineTop, column.cx, layout.footerY)
+          + LIFELINE_PENALTY));
+    }
+    return best;
+  }
+
+  /** Élément visé : celui touché directement s'il y en a un, sinon le
+   * plus proche. */
+  #itemAt(zone: HTMLElement, target: Element, clientX: number,
+    clientY: number): string | null {
+    const direct = target.closest('g[data-item-id]');
+    return direct !== null
+      ? direct.getAttribute('data-item-id')
+      : this.#nearestAt(zone, clientX, clientY);
+  }
+
+  /** Survol : curseur « main » et léger surlignage de l'élément que
+   * le clic sélectionnerait. */
+  #updateHover(zone: HTMLElement, target: Element, clientX: number,
+    clientY: number): void {
+    let id: string | null = null;
+    if (target.closest('.urban-sequence-props, .us-wrap-bar, '
+      + '.us-move-controls') === null) {
+      id = this.#pendingInsert !== null
+        ? (this.#participantFromTarget(target)
+          ?? this.#nearestAt(zone, clientX, clientY,
+            { participantsOnly: true }))
+        : this.#itemAt(zone, target, clientX, clientY);
+    }
+    zone.style.cursor = id === null ? '' : 'pointer';
+    if (id === this.#hoverId) {
+      return;
+    }
+    for (const node of zone.querySelectorAll('g.us-hover')) {
+      node.classList.remove('us-hover');
+    }
+    this.#hoverId = id;
+    if (id !== null) {
+      for (const node of zone.querySelectorAll(
+        `g[data-item-id="${ CSS.escape(id) }"]`)) {
+        node.classList.add('us-hover');
+      }
+    }
+  }
+
   /** Ids sans doublon, dans l'ordre du document (participants
    * d'abord). */
   #inDocumentOrder(ids: string[]): string[] {
@@ -2103,7 +2238,9 @@ export class UrbanSequenceElement extends HTMLElement {
       return; // clic dans la fenêtre de propriétés
     }
     if (this.#pendingInsert !== null) {
-      const participant = this.#participantFromTarget(target);
+      const participant = this.#participantFromTarget(target)
+        ?? this.#nearestAt(event.currentTarget, event.clientX,
+          event.clientY, { participantsOnly: true });
       if (participant === null) {
         this.#pendingInsert = null; // clic dans le vide : annulation
         this.#render();
@@ -2129,9 +2266,14 @@ export class UrbanSequenceElement extends HTMLElement {
       });
       return;
     }
-    const group = target.closest('g[data-item-id]');
-    if (group === null) {
-      // clic dans le vide : désélection (items vide)
+    // l'élément le plus proche du clic (contrat :
+    // comportements.selection.clic), pas seulement celui sous le
+    // pointeur : dans un cadre, un message proche l'emporte sur le
+    // bord du cadre
+    const id = this.#itemAt(event.currentTarget, target,
+      event.clientX, event.clientY);
+    if (id === null) {
+      // clic loin de tout : désélection (items vide)
       this.#anchor = null;
       this.#applySelection([], { emit: true });
       return;
@@ -2142,7 +2284,6 @@ export class UrbanSequenceElement extends HTMLElement {
       x: Math.max(4, event.clientX - rect.left + 10),
       y: Math.max(4, event.clientY - rect.top + 10)
     };
-    const id = group.getAttribute('data-item-id') as string;
     let next: string[];
     if (event.ctrlKey || event.metaKey) {
       next = this.#selection.includes(id)

@@ -197,6 +197,11 @@ export function renderSvg(
     + `.us-unknown-pill{fill:none;stroke:${ palette.muted };`
     + `stroke-dasharray:2 2;}`
     + `.us-unknown-text{fill:${ palette.muted };font-size:11px;}`
+    // survol : ce que le clic sélectionnerait (sans épaissir)
+    + `g.us-hover .us-msg-line,g.us-hover .us-part-box,g.us-hover .us-note,`
+    + `g.us-hover .us-block{stroke:${ palette.accent };}`
+    + `g.us-hover .us-msg-text,g.us-hover .us-part-text,`
+    + `g.us-hover .us-note-text{fill:${ palette.accent };}`
     + `g.us-selected .us-msg-line{stroke:${ palette.accent };`
     + 'stroke-width:2;}'
     + `g.us-selected .us-msg-text,g.us-selected .us-part-text,`

@@ -1,5 +1,6 @@
 /**
- * Sélection au lasso (contrat : comportements.selection.lasso) :
+ * Sélection à la souris : clic au plus près, curseur, et lasso
+ * (contrat : comportements.selection.clic et .lasso). Lasso :
  * glisser depuis le vide trace un rectangle, les éléments entièrement
  * contenus sont sélectionnés ; un bloc contenu est pris seul ; à
  * défaut d'élément, les participants ; Ctrl/Maj ajoute ; un petit
@@ -131,5 +132,78 @@ describe('lasso', () => {
     element.readonly = true;
     lassoAround(rectOf('b-2k9d'));
     expect(selected()).toEqual([ 'b-2k9d' ]);
+  });
+});
+
+// ------------------------------------------------------------------
+// Clic au plus près et curseur (contrat : comportements.selection.clic)
+// ------------------------------------------------------------------
+
+const SIMPLE = 'sequenceDiagram\n'
+  + '  participant A\n'
+  + '  participant B\n'
+  + '  %% @m-un\n'
+  + '  A->>B: un\n'
+  + '  %% @b-boucle\n'
+  + '  loop chaque jour\n'
+  + '    %% @m-deux\n'
+  + '    B->>A: deux\n'
+  + '  end\n';
+
+describe('clic au plus près', () => {
+  beforeEach(async () => {
+    element.setSource({ mermaid: SIMPLE });
+    await until(() => element.shadowRoot
+      .querySelector('g[data-item-id="b-boucle"]'));
+  });
+
+  const lineOf = (id) => element.shadowRoot
+    .querySelector(`g[data-item-id="${ id }"] .us-msg-line`)
+    .getBoundingClientRect();
+  const frameOf = (id) => element.shadowRoot
+    .querySelector(`g[data-item-id="${ id }"] .us-block`)
+    .getBoundingClientRect();
+  /** Clic sur le fond du dessin (pas sur un élément), à un point
+   * donné. */
+  const clickAt = (x, y) => svg().dispatchEvent(new MouseEvent('click', {
+    bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y
+  }));
+
+  it('un clic à côté d’une flèche sélectionne cette flèche', () => {
+    const line = lineOf('m-un');
+    clickAt((line.left + line.right) / 2, line.bottom + 7);
+    expect(selected()).toEqual([ 'm-un' ]);
+  });
+
+  it('dans un cadre, le message proche l’emporte sur le cadre', () => {
+    const line = lineOf('m-deux');
+    clickAt((line.left + line.right) / 2, line.bottom + 7);
+    expect(selected()).toEqual([ 'm-deux' ]);
+  });
+
+  it('près du bord du cadre, c’est le cadre', () => {
+    const frame = frameOf('b-boucle');
+    const line = lineOf('m-deux');
+    clickAt(frame.left + 3, line.top);
+    expect(selected()).toEqual([ 'b-boucle' ]);
+  });
+
+  it('loin de tout, le clic désélectionne', () => {
+    element.select([ 'm-un' ]);
+    const box = svg().getBoundingClientRect();
+    clickAt(box.right + 300, box.top + 5);
+    expect(selected()).toEqual([]);
+  });
+
+  it('au survol d’un élément cliquable : curseur main et surlignage', () => {
+    const line = lineOf('m-un');
+    pointer('pointermove', (line.left + line.right) / 2, line.bottom + 7);
+    expect(zone().style.cursor).toBe('pointer');
+    expect(element.shadowRoot.querySelector('g.us-hover')
+      .getAttribute('data-item-id')).toBe('m-un');
+    const box = svg().getBoundingClientRect();
+    pointer('pointermove', box.right + 300, box.top + 5);
+    expect(zone().style.cursor).toBe('');
+    expect(element.shadowRoot.querySelector('g.us-hover')).toBeNull();
   });
 });

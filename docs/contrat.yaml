@@ -161,7 +161,8 @@ codes_erreur:
 # ---------------------------------------------------------------------------
 comportements:
   selection:
-    clic: sélectionne une flèche, une note, un bloc (sur son cadre ou son libellé) ou un participant
+    clic: sélectionne l'élément touché, sinon le plus proche du pointeur — une flèche, une note, un bloc (par son cadre, son libellé ou ses séparateurs ; son intérieur revient à son contenu) ou un participant (sa boîte ou sa ligne de vie) ; loin de tout, désélectionne
+    curseur: au survol, le curseur « main » et un surlignage léger montrent l'élément que le clic sélectionnerait
     multiple: Ctrl/Cmd + clic ou Maj + clic pour une plage
     lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne

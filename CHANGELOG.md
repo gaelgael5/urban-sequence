@@ -6,6 +6,19 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Sélection au clic plus simple (contrat :
+`comportements.selection.clic` et `.curseur`, précisés) :
+
+- un clic sélectionne l'élément **touché, sinon le plus proche** du
+  pointeur (portée 28 px ; au-delà, désélection). Dans un cadre, un
+  message proche l'emporte sur le cadre ; le cadre se prend par son
+  bord, son bandeau de libellé ou ses séparateurs. Un participant se
+  prend aussi par sa ligne de vie (une flèche qui y aboutit reste
+  prioritaire). Même règle pour choisir émetteur et destinataire à
+  l'insertion d'un message ;
+- au survol, **curseur « main »** et surlignage léger de l'élément
+  que le clic sélectionnerait.
+
 Sélection au lasso (contrat : `comportements.selection.lasso`, ajout
 compatible) :
 
