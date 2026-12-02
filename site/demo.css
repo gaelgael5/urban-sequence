@@ -93,6 +93,20 @@ main {
   color: var(--muted);
 }
 
+.actions .sep:first-child {
+  margin-left: 0;
+}
+
+.actions .bouton {
+  font: inherit;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
 .actions button {
   font: inherit;
   padding: 6px 12px;

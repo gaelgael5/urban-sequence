@@ -6,6 +6,22 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Site de démonstration (epic « Socle ») :
+
+- **Quatre exemples** d'un domaine neutre (commande en ligne) :
+  Commande (exemple du contrat), Paiement & stock (Client /
+  Boutique / Paiement / Stock, si/sinon + boucle, annexe),
+  Inscription (acteur, opt, auto-message, asynchrone), Tour des
+  constructions (8 flèches, par, critical, break, rect,
+  activations).
+- **Fichier `.mmd` local** : chargement dans la page ; un fichier
+  invalide affiche l'erreur sans casser la page.
+- **Téléchargement** du `.mmd` et du `.extend.yaml` courants (mis à
+  jour à chaque modification).
+- Même contenu dans les deux livraisons (page statique GitHub
+  Pages, application FastAPI servie par `urban_sequence.mount`),
+  utilisable à 1280 px.
+
 Vue source (epic « Socle ») :
 
 - **Propriété `view`** (`diagram` | `source`, reflétée sur

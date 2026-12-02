@@ -127,6 +127,32 @@ server.listen(0, async () => {
         ?.shadowRoot?.querySelector('svg')));
     check('le retour au dessin redessine', true);
 
+    // un autre exemple s'ouvre
+    await page.click('[data-exemple="paiement"]');
+    await page.waitForFunction(() =>
+      (document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('svg')?.textContent ?? '')
+        .includes('Autoriser le paiement'));
+    check('l’exemple « Paiement & stock » s’ouvre',
+      (await textOf('source-mermaid')).includes('%% @b-loop1'));
+
+    check('les téléchargements sont proposés',
+      await page.evaluate(() =>
+        Boolean(document.getElementById('dl-mmd')
+          && document.getElementById('dl-yaml'))));
+
+    // un fichier local invalide affiche l'erreur sans casser la page
+    await page.setInputFiles('#fichier-local', {
+      name: 'invalide.mmd',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('flowchart TD\n  A-->B\n')
+    });
+    await page.waitForFunction(() =>
+      (document.getElementById('messages')?.textContent ?? '')
+        .includes('NOT_SEQUENCE'));
+    check('un fichier local invalide affiche l’erreur sans casser la page',
+      true);
+
     check('aucune erreur JavaScript sur la page', pageErrors.length === 0);
     if (pageErrors.length > 0) {
       console.log('   erreurs :', pageErrors.slice(0, 3).join(' // '));

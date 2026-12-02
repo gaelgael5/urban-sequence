@@ -1,13 +1,45 @@
 /**
  * Logique de la page de démonstration, partagée entre la livraison
  * statique (GitHub Pages, site/main.ts) et la livraison FastAPI
- * (demo/index.html) : charge le fichier d'exemple et son annexe
- * dans l'élément (setSource), montre la réécriture sans perte
- * (getSource), le modèle (getModel) et une modification (update).
+ * (demo/index.html) : exemples à charger, fichier .mmd local,
+ * panneaux Mermaid / annexe / modèle mis à jour à chaque
+ * modification, téléchargements, bascule dessin / texte, update,
+ * thème.
  *
  * `mod` est le module du composant (déjà importé : l'élément est
  * défini).
  */
+
+/** Sérialisation YAML minimale de l'annexe (objet du contrat) :
+ * descriptions en blocs littéraux, autres valeurs en JSON (sous-
+ * ensemble de YAML). */
+function extendToYaml(extend) {
+  const lines = [ 'version: ' + (extend.version ?? 1), 'items:' ];
+  const items = extend.items ?? {};
+  for (const [ id, entry ] of Object.entries(items)) {
+    lines.push('  ' + id + ':');
+    for (const [ key, value ] of Object.entries(entry)) {
+      if (typeof value === 'string' && value.includes('\n')) {
+        lines.push('    ' + key + ': |');
+        for (const row of value.replace(/\n$/, '').split('\n')) {
+          lines.push('      ' + row);
+        }
+      } else {
+        lines.push('    ' + key + ': ' + JSON.stringify(value));
+      }
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([ text ], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 export async function wire(mod, { fixturesBase }) {
   void mod;
@@ -17,6 +49,7 @@ export async function wire(mod, { fixturesBase }) {
   const annexePanel = document.getElementById('source-annexe');
   const modelePanel = document.getElementById('modele');
   const messages = document.getElementById('messages');
+  let currentName = 'commande';
 
   editor.addEventListener('urban-sequence-error', (event) => {
     const { code, message } = event.detail;
@@ -43,16 +76,63 @@ export async function wire(mod, { fixturesBase }) {
     return response.text();
   };
 
-  try {
-    const [ mermaid, extend ] = await Promise.all([
-      fetchText('commande.mmd'),
-      fetchText('commande.extend.yaml')
-    ]);
-    editor.setSource({ mermaid, extend });
-  } catch (error) {
-    messages.textContent = String(error);
+  const loadExample = async (name) => {
+    messages.textContent = '';
+    currentName = name;
+    try {
+      const mermaid = await fetchText(name + '.mmd');
+      let extend;
+      try {
+        extend = await fetchText(name + '.extend.yaml');
+      } catch {
+        extend = undefined; // pas d'annexe pour cet exemple
+      }
+      editor.setSource({ mermaid, extend });
+    } catch (error) {
+      messages.textContent = String(error);
+    }
+    refresh();
+  };
+
+  for (const button of document.querySelectorAll('[data-exemple]')) {
+    button.addEventListener('click', () => {
+      loadExample(button.dataset.exemple);
+      for (const other of document.querySelectorAll('[data-exemple]')) {
+        other.classList.toggle('actif', other === button);
+      }
+    });
   }
-  refresh();
+
+  // fichier .mmd local : une erreur s'affiche sans casser la page
+  const localInput = document.getElementById('fichier-local');
+  localInput.addEventListener('change', () => {
+    const file = localInput.files?.[0];
+    if (!file) {
+      return;
+    }
+    messages.textContent = '';
+    currentName = file.name.replace(/\.mmd$/, '');
+    const reader = new FileReader();
+    reader.onload = () => {
+      editor.setSource({ mermaid: String(reader.result) });
+      refresh();
+    };
+    reader.readAsText(file);
+    localInput.value = '';
+    for (const other of document.querySelectorAll('[data-exemple]')) {
+      other.classList.remove('actif');
+    }
+  });
+
+  // téléchargements du Mermaid et de l'annexe courants
+  document.getElementById('dl-mmd').addEventListener('click', () => {
+    download(currentName + '.mmd',
+      editor.getSource().mermaid, 'text/plain');
+  });
+  document.getElementById('dl-yaml').addEventListener('click', () => {
+    download(currentName + '.extend.yaml',
+      extendToYaml(editor.getSource().extend), 'text/yaml');
+  });
 
   document.getElementById('renommer').addEventListener('click', () => {
     const first = editor.getModel().items
@@ -105,4 +185,6 @@ export async function wire(mod, { fixturesBase }) {
       }
     });
   }
+
+  await loadExample('commande');
 }

@@ -1,0 +1,11 @@
+version: 1
+items:
+  B:
+    description: |
+      **Boutique** — orchestre la commande de bout en bout.
+  m-pay1:
+    description: |
+      Autorisation à montant unique, capture différée à l'expédition.
+  b-loop1:
+    description: |
+      Trois tentatives au plus, puis bascule en paiement différé.

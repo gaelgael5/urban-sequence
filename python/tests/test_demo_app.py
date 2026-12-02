@@ -36,7 +36,13 @@ def test_demo_page_and_assets():
 
     assert client.get("/static/demo.js").status_code == 200
     assert client.get("/static/demo.css").status_code == 200
-    assert client.get(
-        "/static/public/commande.mmd").status_code == 200
-    assert client.get(
-        "/static/public/commande.extend.yaml").status_code == 200
+    for example in (
+        "commande.mmd",
+        "commande.extend.yaml",
+        "paiement.mmd",
+        "paiement.extend.yaml",
+        "inscription.mmd",
+        "constructions.mmd",
+    ):
+        assert client.get(
+            f"/static/public/{example}").status_code == 200, example
