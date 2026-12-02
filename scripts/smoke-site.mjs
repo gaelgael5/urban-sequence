@@ -88,6 +88,36 @@ server.listen(0, async () => {
     check('l’annexe est exposée (getSource().extend)',
       (await textOf('source-annexe')).includes('"version": 1'));
 
+    // sélection : clic sur une flèche → fenêtre intégrée
+    await page.evaluate(() => {
+      document.getElementById('editeur').shadowRoot
+        .querySelector('g[data-item-id="m-7f3a"]')
+        .dispatchEvent(new MouseEvent('click', {
+          bubbles: true, composed: true, cancelable: true
+        }));
+    });
+    await page.waitForFunction(() => Boolean(
+      document.getElementById('editeur').shadowRoot
+        .querySelector('.urban-sequence-props')));
+    check('le clic sélectionne et ouvre la fenêtre de propriétés', true);
+
+    // hôte factice : preventDefault + fiche maison
+    await page.click('#hote-factice');
+    await page.evaluate(() => {
+      document.getElementById('editeur').shadowRoot
+        .querySelector('g[data-item-id="m-91c2"]')
+        .dispatchEvent(new MouseEvent('click', {
+          bubbles: true, composed: true, cancelable: true
+        }));
+    });
+    await page.waitForFunction(() =>
+      !document.getElementById('fiche-hote').hidden);
+    check('l’hôte factice remplace la fenêtre intégrée',
+      await page.evaluate(() =>
+        !document.getElementById('editeur').shadowRoot
+          .querySelector('.urban-sequence-props')));
+    await page.click('#hote-factice');
+
     // update → urban-sequence-change → panneaux rafraîchis
     await page.click('#renommer');
     await page.waitForFunction(() =>

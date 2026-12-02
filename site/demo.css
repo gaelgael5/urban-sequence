@@ -133,6 +133,35 @@ main {
   display: none;
 }
 
+.case {
+  display: block;
+  padding: 0 12px 10px;
+  color: var(--muted);
+}
+
+.fiche {
+  margin: 0 12px 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+}
+
+.fiche pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 6px 0;
+  padding: 0;
+}
+
+.fiche button {
+  font: inherit;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: pointer;
+}
+
 .cadre pre {
   margin: 0;
   padding: 12px;

@@ -134,6 +134,32 @@ export async function wire(mod, { fixturesBase }) {
       extendToYaml(editor.getSource().extend), 'text/yaml');
   });
 
+  // Hôte factice (critère du ticket sélection) : coché, il appelle
+  // preventDefault() et affiche sa propre fiche à la place de la
+  // fenêtre intégrée — c'est le chemin de la property grid d'Ossie.
+  const hostToggle = document.getElementById('hote-factice');
+  const hostCard = document.getElementById('fiche-hote');
+  editor.addEventListener('urban-sequence-select', (event) => {
+    if (!hostToggle.checked) {
+      hostCard.hidden = true;
+      return;
+    }
+    event.preventDefault();
+    const [ item ] = event.detail.items;
+    if (!item) {
+      hostCard.hidden = true;
+      return;
+    }
+    hostCard.hidden = false;
+    hostCard.querySelector('pre').textContent =
+      JSON.stringify(item, null, 2);
+    hostCard.querySelector('button').onclick = () => {
+      if (item.kind === 'message') {
+        event.detail.apply(item.id, { label: item.label + ' *' });
+      }
+    };
+  });
+
   document.getElementById('renommer').addEventListener('click', () => {
     const first = editor.getModel().items
       .find((item) => item.kind === 'message');

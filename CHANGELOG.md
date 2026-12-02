@@ -6,6 +6,35 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Sélection remontée à l'hôte et fenêtre de propriétés (epic
+« Édition au dessin ») :
+
+- **Sélection au clic** sur une flèche, une note, un bloc (par son
+  cadre ou son libellé) ou un participant ; multiple par Ctrl/Cmd +
+  clic, plage par Maj + clic (ordre du document), Échap
+  désélectionne ; surbrillance aux couleurs du thème.
+- **Événement annulable `urban-sequence-select`** : `items` (les
+  Items du contrat, `extend` compris — vide à la désélection) et
+  `apply(id, patch)` qui renvoie une modification au diagramme.
+  Sans `preventDefault()`, la **petite fenêtre de propriétés
+  intégrée** s'affiche près de l'élément ; avec, l'hôte affiche son
+  propre composant (property grid d'Ossie).
+- Fenêtre intégrée par type — message : émetteur, destinataire
+  (listes des participants existants : un participant inexistant est
+  refusé), type de flèche, libellé ; note : position, participants
+  (validés), texte ; bloc : type (contraint par le nombre de
+  branches), libellés des branches ; participant : type, libellé
+  (alias non modifiable ; participant implicite non éditable).
+- Méthodes du contrat `select(ids)` (programmatique, sans événement
+  ni fenêtre) et `getSelection()`.
+- **`update(id, patch)` complété** : `from` / `to` / `arrow` d'un
+  message, `position` / `participants` d'une note, `type` et
+  `branches` (libellés) d'un bloc, `type` d'un participant déclaré —
+  seule la ligne touchée est réécrite. En `readonly`, la sélection
+  reste possible, la modification refuse (`READONLY`).
+- Démonstration : case « Hôte factice » (preventDefault + fiche
+  maison, avec `apply`).
+
 Parseur Python en lecture pour les hôtes (epic « Socle ») :
 
 - **`urban_sequence.parse(mermaid, extend=None)`** → le même modèle

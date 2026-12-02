@@ -82,13 +82,43 @@ export interface RenderModel {
   rows: RenderRow[];
 }
 
-/** Champs modifiables par update() à ce stade (le reste viendra
- * avec les tickets d'édition). */
+/** Champs modifiables par update(id, patch) — contrat : « modifie un
+ * item (champs du modèle et/ou extend) ». */
 export interface UpdatePatch {
+  /** message, participant déclaré, ou libellé de la 1re branche. */
   label?: string;
+  /** note. */
   text?: string;
+  /** message : id de participant. Un id inconnu crée un participant
+   * implicite à la réécriture (sémantique Mermaid) — la fenêtre
+   * intégrée, elle, ne propose que les participants existants. */
+  from?: string;
+  to?: string;
+  arrow?: ArrowKind;
+  /** note. */
+  position?: 'left' | 'right' | 'over';
+  participants?: string[];
+  /** participant : « participant » | « actor » ; bloc : alt, opt,
+   * loop, par, critical, break, rect. */
+  type?: string;
+  /** bloc : libellés par branche, positionnels. */
+  branches?: Array<{ label?: string } | null | undefined>;
   extend?: ExtendEntry;
 }
+
+const ARROW_TOKEN = Object.fromEntries(
+  Object.entries(ARROW_KIND).map(([ token, kind ]) => [ kind, token ])
+) as Record<ArrowKind, ArrowToken>;
+
+const BLOCK_TYPES =
+  new Set([ 'alt', 'opt', 'loop', 'par', 'critical', 'break', 'rect' ]);
+
+/** Mot-clé des branches 2..n par type de bloc (sinon : une seule). */
+const BRANCH_KEYWORD: Record<string, 'else' | 'and' | 'option'> = {
+  alt: 'else',
+  par: 'and',
+  critical: 'option'
+};
 
 export class SequenceDocument {
   #nodes: CstNode[];
@@ -187,16 +217,26 @@ export class SequenceDocument {
           break;
         case 'message':
           this.#emitIdTag(node.idTag, node.indent, out);
-          out.push(node.dirty
-            ? `${ node.leftRaw }: ${ node.label }`
-            : node.raw);
+          out.push(node.full === true
+            ? `${ node.indent }${ node.from }${ node.arrow }`
+              + `${ node.activation }${ node.to }: ${ node.label }`
+            : node.dirty
+              ? `${ node.leftRaw }: ${ node.label }`
+              : node.raw);
           break;
-        case 'note':
+        case 'note': {
           this.#emitIdTag(node.idTag, node.indent, out);
-          out.push(node.dirty
-            ? `${ node.leftRaw }: ${ node.text }`
-            : node.raw);
+          const position = node.position === 'over'
+            ? 'over'
+            : `${ node.position } of`;
+          out.push(node.full === true
+            ? `${ node.indent }Note ${ position } `
+              + `${ node.participants.join(',') }: ${ node.text }`
+            : node.dirty
+              ? `${ node.leftRaw }: ${ node.text }`
+              : node.raw);
           break;
+        }
         case 'block': {
           this.#emitIdTag(node.idTag, node.branches[0].indent, out);
           for (const branch of node.branches) {
@@ -403,6 +443,12 @@ export class SequenceDocument {
     return { mermaid: this.write(), extend: this.getExtend() };
   }
 
+  /** true si l'alias correspond à une déclaration participant/actor
+   * (un participant implicite n'a pas de ligne à réécrire). */
+  isDeclaredParticipant(id: string): boolean {
+    return this.#index.get(id)?.kind === 'participant';
+  }
+
   /** Entrées d'annexe sans item correspondant (contrat : conservées
    * et signalées, avertissement ORPHAN_ITEM). */
   orphans(): OrphanWarning[] {
@@ -429,37 +475,140 @@ export class SequenceDocument {
     const node = this.#index.get(id);
     let changed = false;
 
-    for (const key of Object.keys(patch)) {
-      if (key === 'label') {
-        if (node !== undefined && node.kind === 'message') {
-          node.label = patch.label as string;
-          node.dirty = true;
-        } else if (node !== undefined && node.kind === 'participant') {
-          node.label = patch.label as string;
-          node.dirty = true;
-        } else {
+    const expect = (condition: boolean, message: string) => {
+      if (!condition) {
+        throw new TypeError(message);
+      }
+    };
+
+    for (const key of Object.keys(patch) as Array<keyof UpdatePatch>) {
+      switch (key) {
+        case 'label':
+          if (node !== undefined && node.kind === 'block') {
+            node.branches[0].label = patch.label as string;
+            node.branches[0].dirty = true;
+          } else {
+            expect(node !== undefined && (node.kind === 'message'
+              || node.kind === 'participant'),
+            '« label » se modifie sur un message, un bloc ou un '
+              + 'participant déclaré');
+            (node as MessageNode).label = patch.label as string;
+            (node as MessageNode).dirty = true;
+          }
+          changed = true;
+          break;
+        case 'text':
+          expect(node !== undefined && node.kind === 'note',
+            '« text » ne se modifie que sur une note');
+          (node as NoteNode).text = patch.text as string;
+          (node as NoteNode).dirty = true;
+          changed = true;
+          break;
+        case 'from':
+        case 'to': {
+          expect(node !== undefined && node.kind === 'message',
+            `« ${ key } » ne se modifie que sur un message`);
+          const message = node as MessageNode;
+          message[key] = patch[key] as string;
+          message.dirty = true;
+          message.full = true;
+          changed = true;
+          break;
+        }
+        case 'arrow': {
+          expect(node !== undefined && node.kind === 'message',
+            '« arrow » ne se modifie que sur un message');
+          const token = ARROW_TOKEN[patch.arrow as ArrowKind];
+          expect(token !== undefined,
+            `type de flèche inconnu : « ${ String(patch.arrow) } »`);
+          const message = node as MessageNode;
+          message.arrow = token;
+          message.dirty = true;
+          message.full = true;
+          changed = true;
+          break;
+        }
+        case 'position': {
+          expect(node !== undefined && node.kind === 'note',
+            '« position » ne se modifie que sur une note');
+          expect(patch.position === 'left' || patch.position === 'right'
+            || patch.position === 'over',
+          `position inconnue : « ${ String(patch.position) } »`);
+          const note = node as NoteNode;
+          note.position = patch.position as 'left' | 'right' | 'over';
+          note.dirty = true;
+          note.full = true;
+          changed = true;
+          break;
+        }
+        case 'participants': {
+          expect(node !== undefined && node.kind === 'note',
+            '« participants » ne se modifie que sur une note');
+          const list = patch.participants as string[];
+          expect(Array.isArray(list) && list.length > 0
+            && list.every((entry) => typeof entry === 'string'
+              && entry.trim() !== ''),
+          'participants : liste non vide d\'identifiants attendue');
+          const note = node as NoteNode;
+          note.participants = list.map((entry) => entry.trim());
+          note.dirty = true;
+          note.full = true;
+          changed = true;
+          break;
+        }
+        case 'type': {
+          if (node !== undefined && node.kind === 'participant') {
+            expect(patch.type === 'participant' || patch.type === 'actor',
+              `type de participant inconnu : « ${ String(patch.type) } »`);
+            node.keyword = patch.type as 'participant' | 'actor';
+            node.dirty = true;
+          } else if (node !== undefined && node.kind === 'block') {
+            const newType = patch.type as string;
+            expect(BLOCK_TYPES.has(newType),
+              `type de bloc inconnu : « ${ String(patch.type) } »`);
+            expect(node.branches.length === 1
+              || BRANCH_KEYWORD[newType] !== undefined,
+            `un bloc « ${ newType } » n'a qu'une branche`);
+            node.type = newType as BlockNode['type'];
+            node.branches.forEach((branch, index) => {
+              branch.keyword = index === 0
+                ? node.type
+                : BRANCH_KEYWORD[newType];
+              branch.dirty = true;
+            });
+          } else {
+            throw new TypeError(
+              '« type » se modifie sur un participant déclaré ou un bloc');
+          }
+          changed = true;
+          break;
+        }
+        case 'branches': {
+          expect(node !== undefined && node.kind === 'block',
+            '« branches » ne se modifie que sur un bloc');
+          const block = node as BlockNode;
+          (patch.branches ?? []).forEach((entry, index) => {
+            if (entry && typeof entry.label === 'string'
+              && block.branches[index] !== undefined) {
+              block.branches[index].label = entry.label;
+              block.branches[index].dirty = true;
+              changed = true;
+            }
+          });
+          break;
+        }
+        case 'extend': {
+          const entry = patch.extend as ExtendEntry;
+          this.#extend.items[id] = {
+            ...this.#extend.items[id],
+            ...JSON.parse(JSON.stringify(entry)) as ExtendEntry
+          };
+          changed = true;
+          break;
+        }
+        default:
           throw new TypeError(
-            '« label » ne se modifie à ce stade que sur un message ou '
-              + 'un participant déclaré');
-        }
-        changed = true;
-      } else if (key === 'text') {
-        if (node === undefined || node.kind !== 'note') {
-          throw new TypeError('« text » ne se modifie que sur une note');
-        }
-        node.text = patch.text as string;
-        node.dirty = true;
-        changed = true;
-      } else if (key === 'extend') {
-        const entry = patch.extend as ExtendEntry;
-        this.#extend.items[id] = {
-          ...this.#extend.items[id],
-          ...JSON.parse(JSON.stringify(entry)) as ExtendEntry
-        };
-        changed = true;
-      } else {
-        throw new TypeError(
-          `champ non pris en charge à ce stade : « ${ key } »`);
+            `champ non pris en charge : « ${ String(key) } »`);
       }
     }
 

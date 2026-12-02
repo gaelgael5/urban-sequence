@@ -3,6 +3,11 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import {
   CHANGE_EVENT,
+  SELECT_EVENT,
+  type ArrowKind,
+  type Item,
+  type Participant,
+  type SelectDetail,
   type SequenceExtend,
   type SequenceModel,
   type SequenceSource
@@ -16,7 +21,7 @@ import {
 import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
-import { layoutDiagram } from '../render/layout.ts';
+import { layoutDiagram, type Layout } from '../render/layout.ts';
 import { createMeasurer } from '../render/measure.ts';
 import {
   effectiveFontFamily,
@@ -64,9 +69,11 @@ const COMPONENT_CSS = `
   background: var(--urban-sequence-surface, #ffffff);
 }
 .urban-sequence-diagram-wrap {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 100%;
+  outline: none;
 }
 .urban-sequence-diagram svg {
   display: block;
@@ -125,6 +132,67 @@ const COMPONENT_CSS = `
 .urban-sequence-error code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+.urban-sequence-props {
+  position: absolute;
+  z-index: 5;
+  min-width: 230px;
+  max-width: 300px;
+  background: var(--urban-sequence-surface, #ffffff);
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  padding: 10px 12px 12px;
+  font-size: 12.5px;
+}
+.urban-sequence-props header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.urban-sequence-props header code {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--urban-sequence-muted, #64727b);
+}
+.urban-sequence-props .us-close {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--urban-sequence-muted, #64727b);
+}
+.us-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+}
+.us-field > span {
+  color: var(--urban-sequence-muted, #64727b);
+  font-size: 11.5px;
+}
+.us-field input,
+.us-field select {
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+}
+.us-field input.us-invalid {
+  border-color: #b3261e;
+  outline-color: #b3261e;
+}
+.urban-sequence-props .us-hint {
+  color: var(--urban-sequence-muted, #64727b);
+  font-style: italic;
+  margin-top: 6px;
+}
 `;
 
 type DiagramState =
@@ -139,6 +207,27 @@ interface SourceError {
   line?: number;
 }
 
+interface PropsWindowState {
+  id: string;
+  x: number;
+  y: number;
+}
+
+const ARROWS: ArrowKind[] = [
+  'solid', 'dotted', 'solid-arrow', 'dotted-arrow',
+  'solid-cross', 'dotted-cross', 'solid-async', 'dotted-async'
+];
+
+const BLOCK_TYPE_CHOICES =
+  [ 'alt', 'opt', 'loop', 'par', 'critical', 'break', 'rect' ];
+
+const KIND_LABEL: Record<Item['kind'], string> = {
+  message: 'Message',
+  note: 'Note',
+  block: 'Bloc',
+  participant: 'Participant'
+};
+
 function ErrorBanner({ error }: { error: SourceError }) {
   return (
     <div className="urban-sequence-banner" role="alert">
@@ -150,13 +239,228 @@ function ErrorBanner({ error }: { error: SourceError }) {
   );
 }
 
+function Field(props: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="us-field">
+      <span>{props.label}</span>
+      {props.children}
+    </label>
+  );
+}
+
+/** Saisie de la liste de participants d'une note, validée contre
+ * les participants existants (jamais appliquée invalide). */
+function NoteParticipantsField(props: {
+  item: Item & { kind: 'note' };
+  known: Set<string>;
+  readOnly: boolean;
+  onApply: (id: string, patch: UpdatePatch) => void;
+}) {
+  const [ draft, setDraft ] = React.useState(
+    props.item.participants.join(', '));
+  React.useEffect(() => {
+    setDraft(props.item.participants.join(', '));
+  }, [ props.item.id, props.item.participants.join(',') ]);
+  const parts = draft.split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  const valid = parts.length > 0
+    && parts.every((entry) => props.known.has(entry))
+    && (props.item.position === 'over' || parts.length === 1);
+  return (
+    <Field label="Participants (séparés par des virgules)">
+      <input
+        value={draft}
+        readOnly={props.readOnly}
+        className={valid ? '' : 'us-invalid'}
+        onChange={(event) => {
+          const value = event.target.value;
+          setDraft(value);
+          const next = value.split(',')
+            .map((entry) => entry.trim())
+            .filter((entry) => entry !== '');
+          const ok = next.length > 0
+            && next.every((entry) => props.known.has(entry))
+            && (props.item.position === 'over' || next.length === 1);
+          if (ok && !props.readOnly) {
+            props.onApply(props.item.id, { participants: next });
+          }
+        }}
+      />
+    </Field>
+  );
+}
+
+function PropertyWindow(props: {
+  item: Item;
+  participants: Participant[];
+  declared: boolean;
+  readOnly: boolean;
+  x: number;
+  y: number;
+  onApply: (id: string, patch: UpdatePatch) => void;
+  onClose: () => void;
+}) {
+  const { item, readOnly } = props;
+  const apply = (patch: UpdatePatch) => {
+    if (!readOnly) {
+      props.onApply(item.id, patch);
+    }
+  };
+  const participantIds = new Set(
+    props.participants.map((participant) => participant.id));
+  const participantOptions = props.participants.map((participant) => (
+    <option key={participant.id} value={participant.id}>
+      {participant.label === participant.id
+        ? participant.id
+        : `${ participant.label } (${ participant.id })`}
+    </option>
+  ));
+
+  let fields: React.ReactNode;
+  let hint: string | null = null;
+
+  if (item.kind === 'message') {
+    // émetteur / destinataire : seuls les participants existants
+    // sont proposés — un participant inexistant est refusé ici
+    fields = (
+      <>
+        <Field label="Émetteur">
+          <select value={item.from} disabled={readOnly}
+            onChange={(event) => apply({ from: event.target.value })}>
+            {participantOptions}
+          </select>
+        </Field>
+        <Field label="Destinataire">
+          <select value={item.to} disabled={readOnly}
+            onChange={(event) => apply({ to: event.target.value })}>
+            {participantOptions}
+          </select>
+        </Field>
+        <Field label="Type de flèche">
+          <select value={item.arrow} disabled={readOnly}
+            onChange={(event) =>
+              apply({ arrow: event.target.value as ArrowKind })}>
+            {ARROWS.map((arrow) =>
+              <option key={arrow} value={arrow}>{arrow}</option>)}
+          </select>
+        </Field>
+        <Field label="Libellé court">
+          <input value={item.label} readOnly={readOnly}
+            onChange={(event) => apply({ label: event.target.value })} />
+        </Field>
+      </>
+    );
+  } else if (item.kind === 'note') {
+    fields = (
+      <>
+        <Field label="Position">
+          <select value={item.position} disabled={readOnly}
+            onChange={(event) => apply({
+              position: event.target.value as 'left' | 'right' | 'over'
+            })}>
+            <option value="left">à gauche de</option>
+            <option value="right">à droite de</option>
+            <option value="over">sur</option>
+          </select>
+        </Field>
+        <NoteParticipantsField item={item} known={participantIds}
+          readOnly={readOnly} onApply={props.onApply} />
+        <Field label="Texte">
+          <input value={item.text} readOnly={readOnly}
+            onChange={(event) => apply({ text: event.target.value })} />
+        </Field>
+      </>
+    );
+  } else if (item.kind === 'block') {
+    const multi = item.branches.length > 1;
+    fields = (
+      <>
+        <Field label="Type">
+          <select value={item.type} disabled={readOnly}
+            onChange={(event) => apply({ type: event.target.value })}>
+            {BLOCK_TYPE_CHOICES.map((type) => (
+              <option key={type} value={type}
+                disabled={multi
+                  && ![ 'alt', 'par', 'critical' ].includes(type)}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {item.branches.map((branch, index) => (
+          <Field key={index}
+            label={index === 0
+              ? 'Libellé'
+              : `Branche ${ index + 1 }`}>
+            <input value={branch.label} readOnly={readOnly}
+              onChange={(event) => {
+                const branches: Array<{ label?: string } | undefined> =
+                  item.branches.map(() => undefined);
+                branches[index] = { label: event.target.value };
+                apply({ branches });
+              }} />
+          </Field>
+        ))}
+      </>
+    );
+  } else {
+    const editable = props.declared && !readOnly;
+    if (!props.declared) {
+      hint = 'Participant implicite : déclarez-le dans le texte pour '
+        + 'modifier son type ou son libellé.';
+    }
+    fields = (
+      <>
+        <Field label="Identifiant (alias)">
+          <input value={item.id} readOnly disabled />
+        </Field>
+        <Field label="Type">
+          <select value={item.type} disabled={!editable}
+            onChange={(event) => apply({ type: event.target.value })}>
+            <option value="participant">participant</option>
+            <option value="actor">acteur</option>
+          </select>
+        </Field>
+        <Field label="Libellé">
+          <input value={item.label} readOnly={!editable}
+            onChange={(event) => apply({ label: event.target.value })} />
+        </Field>
+      </>
+    );
+  }
+
+  return (
+    <div className="urban-sequence-props" role="dialog"
+      aria-label={`Propriétés — ${ KIND_LABEL[item.kind] }`}
+      style={{ left: props.x, top: props.y }}>
+      <header>
+        <span>{KIND_LABEL[item.kind]} <code>{item.id}</code></span>
+        <button type="button" className="us-close" aria-label="Fermer"
+          onClick={props.onClose}>✕</button>
+      </header>
+      {fields}
+      {hint !== null && <div className="us-hint">{hint}</div>}
+      {readOnly && <div className="us-hint">Lecture seule.</div>}
+    </div>
+  );
+}
+
 function View(props: {
   state: DiagramState;
   mode: 'diagram' | 'source';
   sourceText: string;
   sourceError: SourceError | null;
   readOnly: boolean;
+  propsWindow: PropsWindowState | null;
+  windowItem: Item | null;
+  participants: Participant[];
+  declared: boolean;
   onSourceChange: (value: string) => void;
+  onDiagramClick: (event: React.MouseEvent<HTMLDivElement>) => void;
+  onDiagramKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+  onApply: (id: string, patch: UpdatePatch) => void;
+  onCloseWindow: () => void;
 }) {
   if (props.mode === 'source') {
     return (
@@ -190,13 +494,27 @@ function View(props: {
   }
   if (state.kind === 'diagram') {
     return (
-      <div className="urban-sequence-diagram-wrap">
+      <div className="urban-sequence-diagram-wrap" tabIndex={0}
+        onClick={props.onDiagramClick}
+        onKeyDown={props.onDiagramKeyDown}>
         {props.sourceError !== null
           && <ErrorBanner error={props.sourceError} />}
         <div
           className="urban-sequence-diagram"
           dangerouslySetInnerHTML={{ __html: state.svg }}
         />
+        {props.propsWindow !== null && props.windowItem !== null && (
+          <PropertyWindow
+            item={props.windowItem}
+            participants={props.participants}
+            declared={props.declared}
+            readOnly={props.readOnly}
+            x={props.propsWindow.x}
+            y={props.propsWindow.y}
+            onApply={props.onApply}
+            onClose={props.onCloseWindow}
+          />
+        )}
       </div>
     );
   }
@@ -227,9 +545,14 @@ const measure = createMeasurer();
  *
  * La surface publique est figée par `docs/contrat.yaml`. En place :
  * `setSource` / `getSource` / `getModel` (réécriture sans perte),
- * `update(id, patch)` limité au libellé, au texte d'une note et à
- * l'annexe, le dessin SVG maison (`getDiagramSvg`, `data-item-id`
- * sur chaque élément) et la vue source (`view="diagram|source"`).
+ * `update(id, patch)`, le dessin SVG maison (`getDiagramSvg`,
+ * `data-item-id` sur chaque élément), la vue source
+ * (`view="diagram|source"`) et la sélection : clic (simple,
+ * Ctrl/Cmd, Maj pour une plage, Échap pour désélectionner),
+ * événement annulable `urban-sequence-select` (`items`, `apply`),
+ * `select(ids)` / `getSelection()`, petite fenêtre de propriétés
+ * intégrée (l'hôte l'empêche par `preventDefault()` et affiche son
+ * propre composant).
  */
 export class UrbanSequenceElement extends HTMLElement {
   static readonly observedAttributes = [ 'view', 'readonly' ];
@@ -245,6 +568,10 @@ export class UrbanSequenceElement extends HTMLElement {
   #sourceError: SourceError | null = null;
   #applyTimer: ReturnType<typeof setTimeout> | null = null;
   #emittedOrphans = new Set<string>();
+  #selection: string[] = [];
+  #anchor: string | null = null;
+  #propsWindow: PropsWindowState | null = null;
+  #lastLayout: Layout | null = null;
 
   constructor() {
     super();
@@ -279,11 +606,24 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#render();
   }
 
+  #windowItem(): Item | null {
+    if (this.#propsWindow === null || this.#doc === null) {
+      return null;
+    }
+    const model = this.#doc.getModel();
+    const id = this.#propsWindow.id;
+    return model.items.find((item) => item.id === id)
+      ?? model.participants.find((participant) => participant.id === id)
+      ?? null;
+  }
+
   #render(): void {
     const mode = this.view;
     this.#container.classList.toggle('us-mode-source', mode === 'source');
     this.#container.classList.toggle('us-has-diagram',
       mode === 'diagram' && this.#state.kind === 'diagram');
+    const windowItem = this.#windowItem();
+    const model = this.#doc?.getModel() ?? null;
     this.#root?.render(
       <View
         state={this.#state}
@@ -291,7 +631,20 @@ export class UrbanSequenceElement extends HTMLElement {
         sourceText={this.#sourceText()}
         sourceError={this.#sourceError}
         readOnly={this.readonly}
+        propsWindow={windowItem === null ? null : this.#propsWindow}
+        windowItem={windowItem}
+        participants={model?.participants ?? []}
+        declared={windowItem !== null && this.#doc !== null
+          && (windowItem.kind !== 'participant'
+            || this.#doc.isDeclaredParticipant(windowItem.id))}
         onSourceChange={(value) => this.#onSourceChange(value)}
+        onDiagramClick={(event) => this.#onDiagramClick(event)}
+        onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
+        onApply={(id, patch) => this.update(id, patch)}
+        onCloseWindow={() => {
+          this.#propsWindow = null;
+          this.#render();
+        }}
       />
     );
   }
@@ -353,17 +706,121 @@ export class UrbanSequenceElement extends HTMLElement {
     }
   }
 
-  /** Reconstruit le dessin depuis le document courant. */
-  #refreshDiagram(): void {
+  /** Reconstruit le dessin ; `recompute` false réutilise la mise en
+   * page (changement de sélection seul). */
+  #refreshDiagram(recompute = true): void {
     if (this.#doc === null) {
       return;
     }
-    const layout = layoutDiagram(
-      this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
-    this.#state = layout === null
+    if (recompute || this.#lastLayout === null) {
+      this.#lastLayout = layoutDiagram(
+        this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+    }
+    this.#state = this.#lastLayout === null
       ? { kind: 'empty-diagram' }
-      : { kind: 'diagram', svg: renderSvg(layout, livePalette()) };
+      : {
+        kind: 'diagram',
+        svg: renderSvg(this.#lastLayout, livePalette(),
+          new Set(this.#selection))
+      };
     this.#render();
+  }
+
+  // ------------------------------------------------------ sélection
+
+  #modelIds(): Set<string> {
+    const model = this.getModel();
+    const ids = new Set(model.items.map((item) => item.id));
+    for (const participant of model.participants) {
+      ids.add(participant.id);
+    }
+    return ids;
+  }
+
+  #rangeBetween(fromId: string, toId: string): string[] | null {
+    const order = this.getModel().items.map((item) => item.id);
+    const start = order.indexOf(fromId);
+    const end = order.indexOf(toId);
+    if (start === -1 || end === -1) {
+      return null;
+    }
+    return order.slice(Math.min(start, end), Math.max(start, end) + 1);
+  }
+
+  /** Applique une sélection ; `emit` déclenche l'événement annulable
+   * du contrat, `windowAt` positionne la fenêtre intégrée. */
+  #applySelection(
+    ids: string[],
+    options: { emit: boolean; windowAt?: { x: number; y: number } }
+  ): void {
+    this.#selection = ids;
+    let showWindow = !options.emit;
+    if (options.emit) {
+      const detail: SelectDetail = {
+        items: this.getSelection(),
+        apply: (id, patch) => this.update(id, patch as UpdatePatch)
+      };
+      showWindow = this.dispatchEvent(new CustomEvent(SELECT_EVENT, {
+        detail,
+        cancelable: true,
+        bubbles: true,
+        composed: true
+      }));
+    }
+    if (ids.length !== 1) {
+      this.#propsWindow = null;
+    } else if (showWindow && options.windowAt !== undefined) {
+      this.#propsWindow = { id: ids[0], ...options.windowAt };
+    } else if (this.#propsWindow !== null
+      && this.#propsWindow.id !== ids[0]) {
+      this.#propsWindow = null;
+    }
+    this.#refreshDiagram(false);
+  }
+
+  #onDiagramClick(event: React.MouseEvent<HTMLDivElement>): void {
+    if (this.#doc === null) {
+      return;
+    }
+    const target = event.target as Element;
+    if (target.closest('.urban-sequence-props') !== null) {
+      return; // clic dans la fenêtre de propriétés
+    }
+    const group = target.closest('g[data-item-id]');
+    if (group === null) {
+      // clic dans le vide : désélection (items vide)
+      this.#anchor = null;
+      this.#applySelection([], { emit: true });
+      return;
+    }
+    const wrap = event.currentTarget;
+    const rect = wrap.getBoundingClientRect();
+    const windowAt = {
+      x: Math.max(4, event.clientX - rect.left + 10),
+      y: Math.max(4, event.clientY - rect.top + 10)
+    };
+    const id = group.getAttribute('data-item-id') as string;
+    let next: string[];
+    if (event.ctrlKey || event.metaKey) {
+      next = this.#selection.includes(id)
+        ? this.#selection.filter((entry) => entry !== id)
+        : [ ...this.#selection, id ];
+      this.#anchor = id;
+    } else if (event.shiftKey && this.#anchor !== null) {
+      next = this.#rangeBetween(this.#anchor, id) ?? [ id ];
+    } else {
+      next = [ id ];
+      this.#anchor = id;
+    }
+    this.#applySelection(next, { emit: true, windowAt });
+  }
+
+  #onDiagramKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.#anchor = null;
+      this.#applySelection([], { emit: true });
+    }
   }
 
   // --------------------------------------------------- vue source
@@ -423,6 +880,8 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#doc = new SequenceDocument(parsed, extend);
     this.#rawMermaid = text;
     this.#sourceError = null;
+    this.#selection = this.#selection
+      .filter((id) => this.#modelIds().has(id));
     this.#refreshDiagram();
     this.#emitWarnings(parsed);
     this.#emitChange();
@@ -465,6 +924,10 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#pendingSource = null;
     this.#sourceError = null;
     this.#emittedOrphans = new Set();
+    this.#selection = [];
+    this.#anchor = null;
+    this.#propsWindow = null;
+    this.#lastLayout = null;
     if (this.#applyTimer !== null) {
       clearTimeout(this.#applyTimer);
       this.#applyTimer = null;
@@ -512,6 +975,40 @@ export class UrbanSequenceElement extends HTMLElement {
     return { autonumber: false, participants: [], items: [] };
   }
 
+  /** Sélectionne par programme (contrat : select). N'émet pas
+   * l'événement de sélection — l'hôte sait déjà ce qu'il fait — et
+   * n'ouvre pas la fenêtre intégrée. */
+  select(ids: string[]): void {
+    const known = this.#modelIds();
+    for (const id of ids) {
+      if (!known.has(id)) {
+        const error = new UrbanSequenceError(
+          'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
+        this.#emitError({ code: error.code, message: error.message, id });
+        throw error;
+      }
+    }
+    this.#anchor = ids.length > 0 ? ids[ids.length - 1] : null;
+    this.#applySelection([ ...ids ], { emit: false });
+    this.#propsWindow = null;
+    this.#render();
+  }
+
+  /** → [Item] (contrat : getSelection). */
+  getSelection(): Item[] {
+    const model = this.getModel();
+    const byId = new Map<string, Item>();
+    for (const item of model.items) {
+      byId.set(item.id, item);
+    }
+    for (const participant of model.participants) {
+      byId.set(participant.id, participant);
+    }
+    return this.#selection
+      .map((id) => byId.get(id))
+      .filter((item): item is Item => item !== undefined);
+  }
+
   /** → SVG courant, autonome (styles et thème intégrés), pour une
    * vignette (contrat : getDiagramSvg). */
   getDiagramSvg(): Promise<string> {
@@ -533,10 +1030,11 @@ export class UrbanSequenceElement extends HTMLElement {
   }
 
   /**
-   * Modifie un item (contrat : update). À ce stade : `label`
-   * (message, participant déclaré), `text` (note), `extend` (tous
-   * les items). Émet `urban-sequence-change` et met le dessin à
-   * jour.
+   * Modifie un item (contrat : update) : libellé, texte, émetteur /
+   * destinataire / flèche d'un message, position / participants
+   * d'une note, type et libellés de branches d'un bloc, type /
+   * libellé d'un participant déclaré, annexe (`extend`). Émet
+   * `urban-sequence-change` et met le dessin à jour.
    */
   update(id: string, patch: UpdatePatch): void {
     if (this.readonly) {

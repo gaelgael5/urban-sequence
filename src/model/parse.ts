@@ -70,6 +70,8 @@ export interface MessageNode {
   to: string;
   label: string;
   dirty: boolean;
+  /** true : champs structurels modifiés — réécrire toute la ligne. */
+  full?: boolean;
 }
 
 export interface NoteNode {
@@ -82,6 +84,8 @@ export interface NoteNode {
   participants: string[];
   text: string;
   dirty: boolean;
+  /** true : position/participants modifiés — réécrire toute la ligne. */
+  full?: boolean;
 }
 
 /** Une branche de bloc : sa ligne d'en-tête et ses enfants. */

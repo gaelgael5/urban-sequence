@@ -61,7 +61,7 @@ function arrowStyle(arrow: ArrowKind): {
   return { dashed, marker: null };
 }
 
-function messageSvg(message: MessageShape): string {
+function messageSvg(message: MessageShape, attrs: string): string {
   const { dashed, marker } = arrowStyle(message.arrow);
   const lineClass = `us-msg-line${ dashed ? ' us-dashed' : '' }`;
   const markerAttr = marker === null
@@ -99,7 +99,7 @@ function messageSvg(message: MessageShape): string {
       + `${ message.number }</text>`);
   }
 
-  return `<g data-item-id="${ esc(message.id) }">${ parts.join('') }</g>`;
+  return `<g ${ attrs }>${ parts.join('') }</g>`;
 }
 
 function actorSvg(cx: number, topY: number): string {
@@ -117,8 +117,15 @@ function actorSvg(cx: number, topY: number): string {
     + `</g>`;
 }
 
-export function renderSvg(layout: Layout, palette: Palette): string {
+export function renderSvg(
+  layout: Layout,
+  palette: Palette,
+  selected: ReadonlySet<string> = new Set()
+): string {
   const out: string[] = [];
+  const groupAttrs = (id: string) =>
+    `data-item-id="${ esc(id) }"`
+    + (selected.has(id) ? ' class="us-selected"' : '');
   const actorExtra = layout.lifelineTop - layout.headerY
     - layout.columns[0].boxH;
 
@@ -169,6 +176,17 @@ export function renderSvg(layout: Layout, palette: Palette): string {
     + `.us-unknown-pill{fill:none;stroke:${ palette.muted };`
     + `stroke-dasharray:2 2;}`
     + `.us-unknown-text{fill:${ palette.muted };font-size:11px;}`
+    + `g.us-selected .us-msg-line{stroke:${ palette.accent };`
+    + 'stroke-width:2;}'
+    + `g.us-selected .us-msg-text,g.us-selected .us-part-text,`
+    + `g.us-selected .us-note-text{fill:${ palette.accent };`
+    + 'font-weight:600;}'
+    + `g.us-selected .us-part-box,g.us-selected .us-note,`
+    + `g.us-selected .us-block{stroke:${ palette.accent };`
+    + 'stroke-width:1.8;}'
+    + `g.us-selected .us-actor-figure line,`
+    + `g.us-selected .us-actor-figure circle{`
+    + `stroke:${ palette.accent };stroke-width:2;}`
     + '</style>');
 
   if (layout.title !== null) {
@@ -203,7 +221,7 @@ export function renderSvg(layout: Layout, palette: Palette): string {
       + '/>');
     if (rectColor !== null) {
       out.push(
-        `<g data-item-id="${ esc(block.id) }">${ parts.join('') }</g>`);
+        `<g ${ groupAttrs(block.id) }>${ parts.join('') }</g>`);
       continue;
     }
     const tagW = block.type.length * 7 + 14;
@@ -228,13 +246,13 @@ export function renderSvg(layout: Layout, palette: Palette): string {
         + `[${ esc(separator.label) }]</text>`);
     }
     out.push(
-      `<g data-item-id="${ esc(block.id) }">${ parts.join('') }</g>`);
+      `<g ${ groupAttrs(block.id) }>${ parts.join('') }</g>`);
   }
 
   // notes
   for (const note of layout.notes) {
     out.push(
-      `<g data-item-id="${ esc(note.id) }">`
+      `<g ${ groupAttrs(note.id) }>`
       + `<rect class="us-note" x="${ note.x }" y="${ note.y }" `
       + `width="${ note.w }" height="${ note.h }" rx="3"/>`
       + textLines(note.lines, note.x + note.w / 2,
@@ -245,7 +263,7 @@ export function renderSvg(layout: Layout, palette: Palette): string {
 
   // messages
   for (const message of layout.messages) {
-    out.push(messageSvg(message));
+    out.push(messageSvg(message, groupAttrs(message.id)));
   }
 
   // lignes inconnues : repère discret + info-bulle
@@ -281,7 +299,7 @@ export function renderSvg(layout: Layout, palette: Palette): string {
           'middle', 'us-part-text'));
       }
       out.push(
-        `<g data-item-id="${ esc(column.id) }">${ parts.join('') }</g>`);
+        `<g ${ groupAttrs(column.id) }>${ parts.join('') }</g>`);
     }
   }
 

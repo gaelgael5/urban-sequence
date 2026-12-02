@@ -45,6 +45,14 @@
           <button id="renommer" title="update → urban-sequence-change">Renommer le 1er message</button>
         </div>
         <div id="messages" class="messages" aria-live="polite"></div>
+        <label class="case"><input id="hote-factice" type="checkbox">
+          Hôte factice : preventDefault() + fiche maison (à la place
+          de la fenêtre intégrée)</label>
+        <div id="fiche-hote" class="fiche" hidden>
+          <strong>Fiche de l'hôte</strong>
+          <pre></pre>
+          <button type="button">Renommer via apply()</button>
+        </div>
       </div>
       <div class="cadre">
         <div class="titre">Modèle — getModel()</div>
