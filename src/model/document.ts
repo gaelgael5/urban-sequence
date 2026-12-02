@@ -95,6 +95,13 @@ export interface RenderModel {
 
 /** Champs modifiables par update(id, patch) — contrat : « modifie un
  * item (champs du modèle et/ou extend) ». */
+/** Position d'insertion hors contrat (geste de tracé d'un message) :
+ * avant un élément, ou à la fin d'une branche de bloc (branche vide). */
+export interface InsertPlace {
+  before?: string;
+  into?: { block: string; branch: number };
+}
+
 export interface UpdatePatch {
   /** message, participant déclaré, ou libellé de la 1re branche. */
   label?: string;
@@ -1105,19 +1112,50 @@ export class SequenceDocument {
     }
   }
 
-  /** Point d'insertion : après l'élément `after`, sinon fin du
-   * diagramme (niveau racine). */
-  #insertionPoint(after?: string): { container: CstNode[]; at: number } {
+  /** Point d'insertion : après l'élément `after` (contrat) ; sinon,
+   * hors contrat (geste de tracé), avant l'élément `place.before` ou
+   * en fin de la branche `place.into` ; sinon fin du diagramme (niveau
+   * racine). `indent` : indentation imposée par le voisin, s'il y en
+   * a un. */
+  #insertionPoint(after?: string, place: InsertPlace = {})
+    : { container: CstNode[]; at: number; indent?: string } {
+    const unknown = (id: string) => new UrbanSequenceError(
+      'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
     if (after !== undefined) {
       const location = this.#locate(after);
       if (location === null) {
-        throw new UrbanSequenceError(
-          'UNKNOWN_ID', `identifiant inconnu : « ${ after } »`,
-          { id: after });
+        throw unknown(after);
       }
       return {
         container: location.container,
         at: location.index + 1
+      };
+    }
+    if (place.before !== undefined) {
+      const location = this.#locate(place.before);
+      if (location === null) {
+        throw unknown(place.before);
+      }
+      return {
+        container: location.container,
+        at: location.index,
+        indent: this.#indentOf(location.container[location.index] as
+          MessageNode | NoteNode | BlockNode)
+      };
+    }
+    if (place.into !== undefined) {
+      const location = this.#locate(place.into.block);
+      const block = location?.container[location.index];
+      const branch = block?.kind === 'block'
+        ? block.branches[place.into.branch]
+        : undefined;
+      if (branch === undefined) {
+        throw unknown(place.into.block);
+      }
+      return {
+        container: branch.children,
+        at: branch.children.length,
+        indent: branch.indent + '  '
       };
     }
     return { container: this.#nodes, at: this.#nodes.length };
@@ -1130,7 +1168,7 @@ export class SequenceDocument {
     label?: string;
     arrow?: ArrowKind;
     after?: string;
-  }): string {
+  } & InsertPlace): string {
     this.#requireParticipant(options.from);
     this.#requireParticipant(options.to);
     const token = ARROW_TOKEN[options.arrow ?? 'solid-arrow'];
@@ -1138,14 +1176,14 @@ export class SequenceDocument {
       throw new TypeError(
         `type de flèche inconnu : « ${ String(options.arrow) } »`);
     }
-    const point = this.#insertionPoint(options.after);
-    const indent = point.container === this.#nodes
+    const point = this.#insertionPoint(options.after, options);
+    const indent = point.indent ?? (point.container === this.#nodes
       ? this.#bodyIndent()
       : (point.at > 0 && point.container[point.at - 1] !== undefined
         && SequenceDocument.#isMovable(point.container[point.at - 1])
         ? this.#indentOf(point.container[point.at - 1] as
           MessageNode | NoteNode | BlockNode)
-        : this.#bodyIndent() + '  ');
+        : this.#bodyIndent() + '  '));
     const label = options.label ?? '';
     const id = generateId('message', this.#modelIds(),
       `insert:${ options.from }:${ options.to }:${ label }`);

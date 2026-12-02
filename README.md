@@ -11,9 +11,9 @@ qu'`urban-archimate`, `urban-bpmn` et `urban-dmn`.
 **PyPI** : https://pypi.org/project/urban-sequence/
 (`pip install urban-sequence`)
 
-> État : epic « Socle » en cours — parseur Mermaid, réécriture sans
-> perte et **rendu SVG maison** en place ; vue source, démo FastAPI
-> déployée et éditions au dessin dans les tickets suivants.
+> État : version 0.1.0 publiée — lecture, rendu, réécriture sans
+> perte, édition au dessin, imports Mermaid et PlantUML. Exports
+> PlantUML et SVG à venir (voir `CHANGELOG.md`).
 
 ## Les choix qui structurent le dépôt
 
@@ -50,6 +50,33 @@ et `/api/sequence/urban-sequence.css`, puis utilise l'élément :
 
 Les déclarations TypeScript du contrat sont servies sous
 `/api/sequence/types/`.
+
+Pour afficher sa propre grille de propriétés à la place de la petite
+fenêtre intégrée, l'hôte écoute `urban-sequence-select`, appelle
+`preventDefault()` et modifie par `apply(id, patch)` — voir
+`site/demo.js` (onglet « Propriétés » de la démonstration).
+
+## Gestes au dessin
+
+Disponibles quelle que soit la valeur de `toolbox` (`default` ou
+`none`) ; décrits dans `docs/contrat.yaml`, section `comportements`.
+
+- **Clic** : sélectionne l'élément touché, sinon le plus proche du
+  pointeur ; au survol, curseur « main » sur ce qui est cliquable.
+- **Lasso** : glisser depuis le vide sélectionne les éléments
+  entièrement contenus (Ctrl/Maj ajoute).
+- **Tracer un message** : appuyer sur un participant (sa boîte ou sa
+  ligne de vie) et tirer jusqu'au destinataire. Le message `->>` est
+  inséré à la hauteur du relâchement — dans la branche de bloc visée —
+  puis sélectionné (l'hôte reçoit `urban-sequence-select` et affiche
+  sa grille). Relâché sur le participant de départ : message vers
+  lui-même ; ailleurs ou Échap : rien. Jamais en lecture seule.
+  Libellé par défaut : « message », comme l'outil de la boîte à
+  outils — un libellé vide laisserait une flèche sans texte, difficile
+  à viser pour la renommer.
+- Un appui dont l'élément le plus proche est un participant démarre
+  un tracé ; depuis le vide, un lasso : les deux gestes ne se
+  confondent jamais.
 
 ## Contrat
 
