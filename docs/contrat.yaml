@@ -1,0 +1,200 @@
+# Contrat du composant <urban-sequence> — v1 (brouillon)
+#
+# Ce fichier fige la surface publique du composant.
+# - Ce qui figure ici est le contrat : le modifier de façon incompatible est une rupture.
+# - Ce qui n'y figure pas est interne (shadow DOM, classes CSS, fonctions non exportées).
+# - Les libellés affichés et les messages d'erreur ne font pas partie du contrat :
+#   un hôte s'appuie sur les codes, jamais sur les textes.
+
+version_contrat: 1
+
+semver:
+  patch: correctif sans effet sur la surface
+  mineure: ajout de méthode, propriété, événement, code d'erreur, champ de detail, délégué facultatif
+  majeure: suppression, renommage, changement de type ou de sens, nouveau délégué obligatoire
+
+# ---------------------------------------------------------------------------
+# Livraison
+# ---------------------------------------------------------------------------
+livraison:
+  urban-sequence.js: module ES ; son import définit l'élément <urban-sequence> (sauf s'il l'est déjà)
+  urban-sequence.css: feuille du composant, chargée à côté du module
+  types/: déclarations TypeScript (forme machine de ce contrat)
+  paquet_python:
+    nom: urban-sequence
+    api: urban_sequence.mount(app, path="/api/sequence")   # sert les trois artefacts depuis FastAPI / Starlette
+    portee: sert les fichiers uniquement — pas de parseur Python en v1 (ajouté plus tard si Ossie en a besoin)
+  demo: site statique GitHub Pages + demo/docker-compose.dev.yml pour dev-deploy.sh
+
+# ---------------------------------------------------------------------------
+# Formats stockés
+# ---------------------------------------------------------------------------
+formats:
+  diagramme:
+    extension: .mmd
+    contenu: Mermaid pur (sequenceDiagram), lisible et rendu par n'importe quel outil Mermaid
+    identifiants:
+      regle: un commentaire « %% @<id> » placé sur la ligne juste avant un message, une note ou un bloc
+      participants: leur identifiant est l'alias Mermaid (participant API as …), pas de commentaire
+      generation: un élément sans identifiant en reçoit un au chargement (en mémoire), écrit à la prochaine modification
+      format_id: "<préfixe>-<4 à 8 caractères base36>   # m- message, n- note, b- bloc"
+    lignes_inconnues: conservées telles quelles à leur place, affichées mais non sélectionnables
+    exemple: |
+      sequenceDiagram
+        autonumber
+        participant C as Client
+        participant A as API
+        %% @m-7f3a
+        C->>A: Créer la commande
+        %% @b-2k9d
+        alt stock disponible
+          %% @m-91c2
+          A-->>C: 201 Created
+        else rupture
+          %% @m-0b44
+          A-->>C: 409 Conflict
+        end
+
+  annexe:
+    extension: .extend.yaml           # même nom que le .mmd
+    role: ce qui ne rentre pas dans Mermaid (description Markdown, plus tard liens vers d'autres objets)
+    schema: |
+      version: 1
+      items:
+        <id>:                         # id d'un message, d'une note, d'un bloc ou alias d'un participant
+          description: |              # Markdown
+            …
+    orphelins: une entrée dont l'id n'existe plus est conservée et signalée (avertissement ORPHAN_ITEM)
+    extensible: l'hôte peut ajouter ses propres clés sous un item ; le composant les conserve sans les lire
+
+# ---------------------------------------------------------------------------
+# Modèle exposé (ce que reçoivent les événements et les méthodes)
+# ---------------------------------------------------------------------------
+modele:
+  Participant: { kind: participant, id: string, type: "participant|actor", label: string }
+  Message:
+    kind: message
+    id: string
+    from: string        # id de participant
+    to: string
+    arrow: "solid|dotted|solid-arrow|dotted-arrow|solid-cross|dotted-cross|solid-async|dotted-async"
+    label: string       # texte court, dans le Mermaid
+    number: "int|null"  # calculé si autonumber, lecture seule
+  Note: { kind: note, id: string, position: "left|right|over", participants: [string], text: string }
+  Block:
+    kind: block
+    id: string
+    type: "alt|opt|loop|par|critical|break|rect"
+    branches: [ { label: string, children: [id] } ]   # alt/par/critical : plusieurs branches (else / and / option)
+  Item: Participant | Message | Note | Block
+  description: chaque Item expose aussi « extend » = son entrée de l'annexe (objet, peut être vide)
+
+# ---------------------------------------------------------------------------
+# Élément <urban-sequence>
+# ---------------------------------------------------------------------------
+proprietes:
+  readonly: { type: boolean, defaut: false }
+  toolbox: { type: "default|none", defaut: default, role: "none masque la boîte à outils intégrée (l'hôte fournit la sienne)" }
+  view: { type: "diagram|source", defaut: diagram, role: bascule dessin / texte Mermaid }
+
+methodes:
+  "setSource({ mermaid, extend })": "charge le diagramme et son annexe (extend facultatif)"
+  "getSource()": "→ { mermaid, extend } — réécriture sans perte (commentaires, ordre, lignes inconnues)"
+  "getModel()": "→ { autonumber, participants, items }"
+  "getDiagramSvg()": "→ Promise<string>, pour une vignette"
+  # sélection
+  "select(ids)": "sélectionne par programme"
+  "getSelection()": "→ [Item]"
+  # édition (toutes émettent urban-sequence-change)
+  "update(id, patch)": "modifie un item (champs du modèle et/ou extend)"
+  "insertParticipant({ id, label, type, index? })": ""
+  "insertMessage({ from, to, label, arrow, after? })": "after = id ; sans after, à la fin"
+  "insertNote({ position, participants, text, after? })": ""
+  "wrap(ids, type, label?)": "encadre une sélection continue dans un bloc (alt, opt, loop…)"
+  "unwrap(blockId)": "retire le cadre, garde le contenu"
+  "addBranch(blockId, label)": "ajoute un else / and / option"
+  "moveUp(id)": "voir comportements.deplacement"
+  "moveDown(id)": ""
+  "remove(ids)": ""
+  # import / export (voir import_export)
+  "importMermaid(text)": "→ { warnings } — charge un Mermaid venu d'un autre outil, attribue les identifiants manquants"
+  "importPlantUml(text)": "→ { warnings } — convertit un diagramme de séquence PlantUML en Mermaid, puis le charge"
+  "exportMermaid({ withIds })": "→ string — withIds=false retire les commentaires %% @id (défaut true)"
+  "exportPlantUml()": "→ string — @startuml … @enduml"
+  "exportSvg()": "→ Promise<string> — SVG autonome (styles intégrés), lisible hors du composant"
+  "setAutonumber(value)": "false | true | { start, step }"
+
+evenements:
+  urban-sequence-change:
+    detail: { mermaid: string, extend: object }
+    moment: après chaque modification (dessin, texte ou méthode)
+  urban-sequence-select:
+    detail:
+      items: [Item]                  # vide = désélection
+      apply: "(id, patch) => void"   # renvoie une modification au diagramme
+    annulable: true
+    preventDefault: la petite fenêtre de propriétés intégrée ne s'affiche pas — l'hôte affiche son propre composant (ex. property grid d'Ossie)
+  urban-sequence-error:
+    detail: { code: string, message: string, line: "int, facultatif", id: "string, facultatif" }
+
+delegues:
+  textEditor:
+    facultatif: true
+    signature: "(container: HTMLElement, { value, onChange, item }) => dispose"
+    role: "éditer la description Markdown d'un item ; l'hôte monte ce qu'il veut dans container (Ossie : BlockNote)"
+    defaut: une zone de texte simple
+
+codes_erreur:
+  PARSE_ERROR: Mermaid invalide (line renseignée) — le texte est conservé, le dessin affiche l'erreur
+  NOT_SEQUENCE: le texte n'est pas un sequenceDiagram
+  UNKNOWN_ID: id inconnu passé à une méthode
+  SELECTION_NOT_CONTIGUOUS: wrap sur une sélection non continue
+  INVALID_MOVE: déplacement impossible (premier ou dernier élément)
+  ORPHAN_ITEM: avertissement — entrée d'annexe sans item correspondant
+  READONLY: modification demandée alors que readonly
+  PLANTUML_PARSE_ERROR: PlantUML illisible (line renseignée)
+  PLANTUML_UNSUPPORTED: avertissement — construction PlantUML ignorée lors d'un import
+
+# ---------------------------------------------------------------------------
+# Comportements
+# ---------------------------------------------------------------------------
+comportements:
+  selection:
+    clic: sélectionne une flèche, une note, un bloc (sur son cadre ou son libellé) ou un participant
+    multiple: Ctrl/Cmd + clic ou Maj + clic pour une plage
+    echap: désélectionne
+  deplacement:
+    commandes: boutons ▲ ▼ près de l'élément sélectionné, flèches haut/bas du clavier
+    blocs: au bord d'un bloc, l'élément en sort ou y entre ; une ligne de repère montre où il atterrira
+    numerotation: recalculée automatiquement si autonumber
+  encadrement:
+    commande: sélection de plusieurs éléments → « Encadrer → Si / Sinon, Optionnel, Boucle, Parallèle, Critique, Interruption, Zone »
+    condition: éléments continus et de même niveau, sinon la commande est grisée
+  texte:
+    libelle: le texte court (label) s'édite dans la fenêtre de propriétés et reste dans le Mermaid
+    description: le Markdown s'édite via le délégué textEditor et va dans l'annexe
+  boite_a_outils:
+    contenu: participant, acteur, message, réponse, note, blocs
+    remplacement: toolbox="none" + méthodes insert*/wrap pour la boîte à outils de l'hôte
+
+# ---------------------------------------------------------------------------
+# Import / export
+# ---------------------------------------------------------------------------
+import_export:
+  principe: le Mermaid reste le seul format stocké ; PlantUML et SVG sont des conversions
+  fonctions_pures: "les conversions sont aussi exportées par le module, sans élément : fromPlantUml(text), toPlantUml(mermaid), toSvg(mermaid)"
+  import_mermaid: "tolérant : les constructions non éditables sont conservées telles quelles (lignes inconnues)"
+  import_plantuml:
+    couvert: "participant / actor / boundary / control / entity / database (→ participant ou actor), messages -> --> ->> -x, alt / else / opt / loop / par / critical / break / group, note left / right / over, autonumber, titre"
+    non_couvert: "chaque construction non convertie produit un avertissement (ligne, motif), jamais une perte silencieuse"
+  export_plantuml: "aller-retour non garanti sans perte : les identifiants sont écrits en commentaires ' @id"
+  export_svg: même rendu que le composant, sans interactivité, styles intégrés
+
+# ---------------------------------------------------------------------------
+# Hors périmètre v1
+# ---------------------------------------------------------------------------
+hors_perimetre:
+  - parseur Python
+  - liens vers les objets de la cartographie et les contrats (se feront via des clés de l'annexe)
+  - activations (activate / deactivate) et create / destroy : lues et conservées, non éditables au dessin
+  - glisser-déposer libre des éléments

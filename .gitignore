@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- urban-sequence ---
+# Node
+node_modules/
+dist-site/
+*.local
+__screenshots__/
+# artefacts assemblés dans le paquet Python
+python/urban_sequence/static/
+python/dist/
+# instance de dev/test
+demo/.env

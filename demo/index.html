@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>urban-sequence — démonstration</title>
+  <link rel="stylesheet" href="/static/demo.css">
+  <link rel="stylesheet" href="/api/sequence/urban-sequence.css">
+</head>
+<body>
+  <header>
+    <h1>urban-sequence</h1>
+    <p class="note">Éditeur de diagrammes de séquence stockés en
+      Mermaid pur (<code>.mmd</code>) + annexe
+      <code>.extend.yaml</code> — squelette : le dessin du diagramme
+      arrive avec le ticket «&nbsp;Rendu SVG maison&nbsp;».</p>
+  </header>
+  <main>
+    <section class="cadre">
+      <div class="titre">Composant &lt;urban-sequence&gt; (servi par urban_sequence.mount)</div>
+      <urban-sequence id="editeur"></urban-sequence>
+    </section>
+    <aside class="sources">
+      <div class="cadre">
+        <div class="titre">Fichier stocké — commande.mmd (Mermaid pur)</div>
+        <pre id="source-mermaid"></pre>
+      </div>
+      <div class="cadre">
+        <div class="titre">Annexe — commande.extend.yaml</div>
+        <pre id="source-annexe"></pre>
+      </div>
+    </aside>
+  </main>
+  <script type="module">
+    import * as mod from "/api/sequence/urban-sequence.js";
+    import { wire } from "/static/demo.js";
+    wire(mod, { fixturesBase: "/static/public/" });
+  </script>
+</body>
+</html>
