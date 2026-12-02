@@ -18,7 +18,7 @@ from .parse import UrbanSequenceError, parse
 
 __all__ = [ "mount", "parse", "UrbanSequenceError", "STATIC_DIR" ]
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 STATIC_DIR = Path(__file__).parent / "static"
 
