@@ -6,6 +6,25 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Encadrer une sélection dans un bloc (epic « Édition au dessin ») :
+
+- **`wrap(ids, type, label?)`** : encadre une sélection **continue
+  et de même niveau** dans un bloc (`alt`, `opt`, `loop`, `par`,
+  `critical`, `break`, `rect`) — sinon `SELECTION_NOT_CONTIGUOUS`.
+  Encadrer dans un bloc existant crée un bloc imbriqué ; le bloc
+  créé devient la sélection.
+- **`unwrap(blockId)`** : retire le cadre, le contenu de toutes les
+  branches est conservé dans l'ordre ; `wrap` puis `unwrap` rend le
+  Mermaid de départ. **`addBranch(blockId, label)`** ajoute un
+  `else` / `and` / `option` vide (refusé sur un bloc à une seule
+  branche possible).
+- **Barre « Encadrer »** sur la sélection (type en clair : Si /
+  Sinon, Optionnel, Boucle, Parallèle, Critique, Interruption,
+  Zone ; saisie du libellé), grisée quand la sélection n'est pas
+  continue. Dans la fenêtre d'un bloc : changer le type (déjà là),
+  **ajouter une branche**, **retirer une branche** (son contenu
+  remonte dans la précédente), **retirer le cadre**.
+
 Monter / descendre un élément (epic « Édition au dessin ») :
 
 - **`moveUp(id)` / `moveDown(id)`** : échange avec le voisin du même

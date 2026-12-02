@@ -207,6 +207,72 @@ const COMPONENT_CSS = `
   background: var(--urban-sequence-surface, #ffffff);
   color: var(--urban-sequence-text, #13232e);
 }
+.us-wrap-bar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--urban-sequence-surface, #ffffff);
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+  font-size: 12px;
+}
+.us-wrap-bar select,
+.us-wrap-bar input,
+.us-wrap-bar button {
+  font: inherit;
+  padding: 3px 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+}
+.us-wrap-bar input {
+  width: 110px;
+}
+.us-wrap-bar button {
+  cursor: pointer;
+}
+.us-wrap-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.us-wrap-bar .us-wrap-warn {
+  color: #7a1f1f;
+}
+.us-branch-row {
+  display: flex;
+  gap: 4px;
+}
+.us-branch-row input {
+  flex: 1;
+  min-width: 0;
+}
+.us-branch-row button,
+.urban-sequence-props .us-block-action {
+  font: inherit;
+  padding: 2px 8px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.urban-sequence-props .us-block-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.urban-sequence-props .us-block-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .us-move-controls {
   position: absolute;
   z-index: 4;
@@ -410,6 +476,48 @@ function DescriptionSection(props: {
   );
 }
 
+const WRAP_CHOICES: Array<[ string, string ]> = [
+  [ 'alt', 'Si / Sinon' ],
+  [ 'opt', 'Optionnel' ],
+  [ 'loop', 'Boucle' ],
+  [ 'par', 'Parallèle' ],
+  [ 'critical', 'Critique' ],
+  [ 'break', 'Interruption' ],
+  [ 'rect', 'Zone' ]
+];
+
+/** Barre « Encadrer » (contrat : comportements.encadrement) —
+ * grisée quand la sélection n'est pas continue et de même niveau. */
+function WrapBar(props: {
+  count: number;
+  canWrap: boolean;
+  onWrap: (type: string, label: string) => void;
+}) {
+  const [ type, setType ] = React.useState('alt');
+  const [ label, setLabel ] = React.useState('');
+  return (
+    <div className="us-wrap-bar"
+      onClick={(event) => event.stopPropagation()}>
+      <span>Encadrer ({props.count})</span>
+      <select value={type} aria-label="Type de bloc"
+        onChange={(event) => setType(event.target.value)}>
+        {WRAP_CHOICES.map(([ value, name ]) =>
+          <option key={value} value={value}>{name}</option>)}
+      </select>
+      <input value={label} placeholder="libellé (condition)"
+        aria-label="Libellé du bloc"
+        onChange={(event) => setLabel(event.target.value)} />
+      <button type="button" disabled={!props.canWrap}
+        title={props.canWrap
+          ? 'Encadrer la sélection'
+          : 'Sélection non continue ou de niveaux différents'}
+        onClick={() => props.onWrap(type, label)}>Encadrer</button>
+      {!props.canWrap
+        && <span className="us-wrap-warn">non contiguë</span>}
+    </div>
+  );
+}
+
 /** Boutons de déplacement près de l'élément sélectionné (contrat :
  * comportements.deplacement). Le survol affiche la ligne de repère
  * à l'endroit d'arrivée. */
@@ -450,6 +558,9 @@ function PropertyWindow(props: {
   textEditor: TextEditorDelegate | undefined;
   onApply: (id: string, patch: UpdatePatch) => void;
   onDescription: (id: string, value: string) => void;
+  onUnwrap: (blockId: string) => void;
+  onAddBranch: (blockId: string) => void;
+  onRemoveBranch: (blockId: string, branchIndex: number) => void;
   onClose: () => void;
 }) {
   const { item, readOnly } = props;
@@ -544,15 +655,38 @@ function PropertyWindow(props: {
             label={index === 0
               ? 'Libellé'
               : `Branche ${ index + 1 }`}>
-            <input value={branch.label} readOnly={readOnly}
-              onChange={(event) => {
-                const branches: Array<{ label?: string } | undefined> =
-                  item.branches.map(() => undefined);
-                branches[index] = { label: event.target.value };
-                apply({ branches });
-              }} />
+            <span className="us-branch-row">
+              <input value={branch.label} readOnly={readOnly}
+                onChange={(event) => {
+                  const branches: Array<{ label?: string } | undefined> =
+                    item.branches.map(() => undefined);
+                  branches[index] = { label: event.target.value };
+                  apply({ branches });
+                }} />
+              {index > 0 && !readOnly && (
+                <button type="button"
+                  title="Retirer la branche (son contenu remonte)"
+                  aria-label={`Retirer la branche ${ index + 1 }`}
+                  onClick={() =>
+                    props.onRemoveBranch(item.id, index)}>✕</button>
+              )}
+            </span>
           </Field>
         ))}
+        {!readOnly && (
+          <div className="us-block-actions">
+            <button type="button" className="us-block-action"
+              disabled={![ 'alt', 'par', 'critical' ]
+                .includes(item.type)}
+              title="Ajoute un else / and / option vide"
+              onClick={() => props.onAddBranch(item.id)}>
+              Ajouter une branche</button>
+            <button type="button" className="us-block-action"
+              title="Retire le cadre, garde le contenu"
+              onClick={() => props.onUnwrap(item.id)}>
+              Retirer le cadre</button>
+          </div>
+        )}
       </>
     );
   } else {
@@ -618,10 +752,15 @@ function View(props: {
     x: number; y: number; canUp: boolean; canDown: boolean;
   } | null;
   moveHint: number | null;
+  wrapBar: { count: number; canWrap: boolean } | null;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
   onMoveHover: (direction: -1 | 1 | null) => void;
+  onWrap: (type: string, label: string) => void;
+  onUnwrap: (blockId: string) => void;
+  onAddBranch: (blockId: string) => void;
+  onRemoveBranch: (blockId: string, branchIndex: number) => void;
   onDiagramClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onDiagramKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   onApply: (id: string, patch: UpdatePatch) => void;
@@ -684,6 +823,13 @@ function View(props: {
             <div className="us-move-hint"
               style={{ top: props.moveHint }} />
           )}
+          {props.wrapBar !== null && (
+            <WrapBar
+              count={props.wrapBar.count}
+              canWrap={props.wrapBar.canWrap}
+              onWrap={props.onWrap}
+            />
+          )}
           {props.propsWindow !== null && props.windowItem !== null && (
             <PropertyWindow
               item={props.windowItem}
@@ -695,6 +841,9 @@ function View(props: {
               textEditor={props.textEditor}
               onApply={props.onApply}
               onDescription={props.onDescription}
+              onUnwrap={props.onUnwrap}
+              onAddBranch={props.onAddBranch}
+              onRemoveBranch={props.onRemoveBranch}
               onClose={props.onCloseWindow}
             />
           )}
@@ -826,8 +975,14 @@ export class UrbanSequenceElement extends HTMLElement {
         textEditor={this.#delegates.textEditor}
         moveControls={this.#moveControls()}
         moveHint={this.#moveHint}
+        wrapBar={this.#wrapBar()}
         onSourceChange={(value) => this.#onSourceChange(value)}
         onDescription={(id, value) => this.#setDescription(id, value)}
+        onWrap={(type, label) => this.wrap(this.#selection, type, label)}
+        onUnwrap={(blockId) => this.unwrap(blockId)}
+        onAddBranch={(blockId) => this.addBranch(blockId, '')}
+        onRemoveBranch={(blockId, branchIndex) =>
+          this.#removeBranch(blockId, branchIndex)}
         onMove={(direction) => this.#moveSelected(direction)}
         onMoveHover={(direction) => {
           this.#moveHint = direction === null
@@ -1070,6 +1225,107 @@ export class UrbanSequenceElement extends HTMLElement {
   /** Descend l'élément d'un cran (contrat : moveDown). */
   moveDown(id: string): void {
     this.#moveItem(id, 1);
+  }
+
+  // ---------------------------------------------------- encadrement
+
+  /** Barre « Encadrer » : sélection non vide d'items en vue dessin. */
+  #wrapBar(): { count: number; canWrap: boolean } | null {
+    if (this.#doc === null || this.readonly
+      || this.#selection.length === 0) {
+      return null;
+    }
+    return {
+      count: this.#selection.length,
+      canWrap: this.#doc.canWrap(this.#selection)
+    };
+  }
+
+  #guardWrite(id?: string): SequenceDocument {
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY', 'modification demandée alors que readonly',
+        { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    if (this.#doc === null) {
+      const error = new UrbanSequenceError(
+        'UNKNOWN_ID', 'aucun diagramme chargé', { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    return this.#doc;
+  }
+
+  #afterStructuralChange(): void {
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#refreshDiagram();
+    this.#emitChange();
+  }
+
+  /** Encadre une sélection continue dans un bloc (contrat : wrap). */
+  wrap(ids: string[], type: string, label?: string): void {
+    const doc = this.#guardWrite(ids[0]);
+    let blockId: string;
+    try {
+      blockId = doc.wrap([ ...ids ], type, label ?? '').idTag.id;
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({ code: error.code, message: error.message });
+      }
+      throw error;
+    }
+    // le bloc créé devient la sélection (sa fenêtre édite le libellé)
+    this.#selection = [ blockId ];
+    this.#anchor = blockId;
+    this.#propsWindow = null;
+    this.#afterStructuralChange();
+  }
+
+  /** Retire le cadre, garde le contenu (contrat : unwrap). */
+  unwrap(blockId: string): void {
+    const doc = this.#guardWrite(blockId);
+    try {
+      doc.unwrap(blockId);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: blockId
+        });
+      }
+      throw error;
+    }
+    this.#selection = this.#selection
+      .filter((entry) => entry !== blockId);
+    if (this.#propsWindow?.id === blockId) {
+      this.#propsWindow = null;
+    }
+    this.#afterStructuralChange();
+  }
+
+  /** Ajoute un else / and / option (contrat : addBranch). */
+  addBranch(blockId: string, label = ''): void {
+    const doc = this.#guardWrite(blockId);
+    try {
+      doc.addBranch(blockId, label);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: blockId
+        });
+      }
+      throw error;
+    }
+    this.#afterStructuralChange();
+  }
+
+  /** Retrait d'une branche (fenêtre) : contenu vers la précédente. */
+  #removeBranch(blockId: string, branchIndex: number): void {
+    const doc = this.#guardWrite(blockId);
+    doc.removeBranch(blockId, branchIndex);
+    this.#afterStructuralChange();
   }
 
   // ------------------------------------------------------ sélection

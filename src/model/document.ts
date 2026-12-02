@@ -25,6 +25,7 @@ import type {
 } from '../contract/types.ts';
 import { UrbanSequenceError } from '../errors.ts';
 import { cloneExtend } from './extend.ts';
+import { generateId } from './ids.ts';
 import type {
   ArrowToken,
   BlockNode,
@@ -786,5 +787,147 @@ export class SequenceDocument {
   /** Descend l'élément d'un cran (contrat : moveDown). */
   moveDown(id: string): void {
     this.#move(id, 1);
+  }
+
+  // ----------------------------------------------------- encadrement
+
+  /** Le segment contigu (même conteneur) couvert par `ids`, ou null
+   * si la sélection n'est pas encadrable telle quelle. */
+  #wrapSpan(ids: string[]): {
+    container: CstNode[];
+    start: number;
+    end: number;
+  } | null {
+    if (ids.length === 0) {
+      return null;
+    }
+    const locations = ids.map((id) => this.#locate(id));
+    if (locations.some((location) => location === null)) {
+      return null;
+    }
+    const container = (locations[0] as CstLocation).container;
+    if (locations.some((location) =>
+      (location as CstLocation).container !== container)) {
+      return null; // niveaux ou conteneurs différents
+    }
+    const indices = locations
+      .map((location) => (location as CstLocation).index);
+    const start = Math.min(...indices);
+    const end = Math.max(...indices);
+    // tous les éléments modélisés du segment doivent être sélectionnés
+    const wanted = new Set(ids);
+    for (let i = start; i <= end; i++) {
+      const node = container[i];
+      if (SequenceDocument.#isMovable(node)
+        && !wanted.has(node.idTag.id)) {
+        return null;
+      }
+    }
+    return { container, start, end };
+  }
+
+  /** true si `wrap(ids, …)` serait accepté (pour griser la commande). */
+  canWrap(ids: string[]): boolean {
+    return this.#wrapSpan(ids) !== null;
+  }
+
+  /** Encadre une sélection continue dans un bloc (contrat : wrap). */
+  wrap(ids: string[], type: string, label = ''): BlockNode {
+    if (!BLOCK_TYPES.has(type)) {
+      throw new TypeError(`type de bloc inconnu : « ${ type } »`);
+    }
+    const span = this.#wrapSpan(ids);
+    if (span === null) {
+      throw new UrbanSequenceError(
+        'SELECTION_NOT_CONTIGUOUS',
+        'la sélection doit être continue et de même niveau');
+    }
+    const children = span.container
+      .splice(span.start, span.end - span.start + 1);
+    const first = children.find(SequenceDocument.#isMovable) as
+      MessageNode | NoteNode | BlockNode;
+    const indent = first.kind === 'block'
+      ? first.branches[0].indent
+      : first.indent;
+    const seen = this.#modelIds();
+    const id = generateId('block', seen,
+      `wrap:${ type }:${ ids.join(',') }`);
+    const block: BlockNode = {
+      kind: 'block',
+      idTag: { raw: null, id, regenerated: false },
+      type: type as BlockNode['type'],
+      branches: [ {
+        keyword: type as BlockNode['type'],
+        headerRaw: `${ indent }${ type }`
+          + (label === '' ? '' : ` ${ label }`),
+        indent,
+        label,
+        dirty: false,
+        children
+      } ],
+      endRaw: `${ indent }end`
+    };
+    span.container.splice(span.start, 0, block);
+    this.#index.set(id, block);
+    this.#modified = true;
+    return block;
+  }
+
+  /** Retire le cadre, garde le contenu de toutes les branches dans
+   * l'ordre (contrat : unwrap). */
+  unwrap(blockId: string): void {
+    const node = this.#index.get(blockId);
+    if (node === undefined || node.kind !== 'block') {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `bloc inconnu : « ${ blockId } »`, { id: blockId });
+    }
+    const location = this.#locate(blockId) as CstLocation;
+    const content = node.branches
+      .flatMap((branch) => branch.children);
+    location.container.splice(location.index, 1, ...content);
+    this.#index.delete(blockId);
+    this.#modified = true;
+  }
+
+  /** Ajoute un else / and / option (contrat : addBranch). */
+  addBranch(blockId: string, label = ''): void {
+    const node = this.#index.get(blockId);
+    if (node === undefined || node.kind !== 'block') {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `bloc inconnu : « ${ blockId } »`, { id: blockId });
+    }
+    const keyword = BRANCH_KEYWORD[node.type];
+    if (keyword === undefined) {
+      throw new TypeError(
+        `un bloc « ${ node.type } » n'a qu'une branche`);
+    }
+    const indent = node.branches[0].indent;
+    node.branches.push({
+      keyword,
+      headerRaw: `${ indent }${ keyword }`
+        + (label === '' ? '' : ` ${ label }`),
+      indent,
+      label,
+      dirty: false,
+      children: []
+    });
+    this.#modified = true;
+  }
+
+  /** Retire une branche (2..n) : son contenu remonte dans la branche
+   * précédente. Hors contrat public — utilisé par la fenêtre. */
+  removeBranch(blockId: string, branchIndex: number): void {
+    const node = this.#index.get(blockId);
+    if (node === undefined || node.kind !== 'block') {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `bloc inconnu : « ${ blockId } »`, { id: blockId });
+    }
+    if (branchIndex <= 0 || branchIndex >= node.branches.length) {
+      throw new TypeError(
+        'seule une branche else / and / option se retire');
+    }
+    const [ removed ] = node.branches.splice(branchIndex, 1);
+    node.branches[branchIndex - 1].children.push(...removed.children);
+    this.#modified = true;
   }
 }
