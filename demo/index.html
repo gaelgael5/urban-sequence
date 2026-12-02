@@ -49,11 +49,12 @@
         </div>
         <div id="messages" class="messages" aria-live="polite"></div>
         <div id="panneau-import" class="fiche" hidden>
-          <strong>Importer un Mermaid venu d'ailleurs</strong>
+          <strong>Importer un diagramme venu d'ailleurs (Mermaid ou PlantUML)</strong>
           <textarea id="import-texte" rows="6" spellcheck="false"
             placeholder="sequenceDiagram&#10;  A->>B: bonjour"></textarea>
           <div class="actions">
-            <button type="button" id="import-charger">Charger</button>
+            <button type="button" id="import-charger">Charger (Mermaid)</button>
+            <button type="button" id="import-plantuml">Charger (PlantUML)</button>
             <button type="button" id="import-fermer">Fermer</button>
           </div>
           <div id="import-avertissements" class="messages"></div>

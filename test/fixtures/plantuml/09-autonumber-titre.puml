@@ -1,0 +1,6 @@
+@startuml
+autonumber 10 5
+title Flux d'inscription
+Alice -> Bob : demande
+Bob --> Alice : accord
+@enduml

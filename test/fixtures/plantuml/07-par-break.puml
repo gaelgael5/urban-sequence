@@ -1,0 +1,10 @@
+@startuml
+par action parallèle
+  A -> B : un
+else l'autre branche
+  A -> C : deux
+end
+break erreur fatale
+  B --> A : stop
+end
+@enduml

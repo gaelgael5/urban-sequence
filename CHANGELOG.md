@@ -6,6 +6,29 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Import PlantUML (epic « Import / export ») :
+
+- **`fromPlantUml(text)` → `{ mermaid, warnings }`** (fonction pure
+  exportée par le module, hors ligne) et **`importPlantUml(text)`**
+  qui la charge. Périmètre : déclarations (`participant`, `actor` ;
+  `boundary` / `control` / `entity` / `database` / `collections` /
+  `queue` → `participant` avec avertissement), alias `as` et noms
+  entre guillemets, flèches (`->`→`->>`, `-->`→`-->>`, fines →
+  asynchrones, croix, formes inversées = participants échangés),
+  auto-messages, `alt/else`, `opt`, `loop`, `par`…`else` → `and`,
+  `critical`, `break`, `group [libellé]` → `critical` (libellé
+  conservé), notes gauche/droite/over y compris multilignes
+  (`end note` → `<br/>`), `autonumber`, `title`, commentaires `'` →
+  `%%`. Tableau complet au README.
+- **Aucune perte silencieuse** : chaque construction non convertie
+  (`activate`, `== … ==`, `...`, `|||`, `ref over`, `box`,
+  `skinparam`, `!…`, couleurs…) produit `PLANTUML_UNSUPPORTED` avec
+  la **ligne et le motif**. PlantUML illisible ou autre type de
+  diagramme : `PLANTUML_PARSE_ERROR`, le diagramme courant n'est pas
+  remplacé. Texte sans `@startuml` accepté si c'est une séquence.
+- Démonstration : « Charger (PlantUML) » dans le panneau d'import,
+  avertissements affichés.
+
 Import et export Mermaid (epic « Import / export ») :
 
 - **`importMermaid(text)` → `{ warnings }`** : charge un diagramme

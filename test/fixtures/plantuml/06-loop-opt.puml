@@ -1,0 +1,13 @@
+@startuml
+Alice -> Bob: Authentication Request
+alt successful case
+    Bob -> Alice: Authentication Accepted
+else some kind of failure
+    loop 1000 times
+        Alice -> Bob: DNS Attack
+    end
+end
+opt extra
+    Bob -> Alice: merci
+end
+@enduml

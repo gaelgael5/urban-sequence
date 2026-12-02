@@ -1,0 +1,10 @@
+@startuml
+group Mon groupe à moi
+  A -> B : dedans
+else repli
+  A -> B : autre
+end
+critical Connexion
+  A -> B : ouvrir
+end
+@enduml

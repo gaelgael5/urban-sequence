@@ -150,24 +150,29 @@ export async function wire(mod, { fixturesBase }) {
     .addEventListener('click', () => {
       importPanel.hidden = true;
     });
-  document.getElementById('import-charger')
-    .addEventListener('click', () => {
-      importWarnings.textContent = '';
-      try {
-        const { warnings } = editor.importMermaid(
-          document.getElementById('import-texte').value);
-        currentName = 'import';
-        for (const warning of warnings) {
-          const line = document.createElement('div');
-          line.textContent = warning.message;
-          importWarnings.appendChild(line);
-        }
-        refresh();
-      } catch (error) {
-        importWarnings.textContent =
-          '[' + (error.code ?? 'erreur') + '] ' + error.message;
+  const runImport = (how) => {
+    importWarnings.textContent = '';
+    try {
+      const { warnings } = how(
+        document.getElementById('import-texte').value);
+      currentName = 'import';
+      for (const warning of warnings) {
+        const line = document.createElement('div');
+        line.textContent = warning.message;
+        importWarnings.appendChild(line);
       }
-    });
+      refresh();
+    } catch (error) {
+      importWarnings.textContent =
+        '[' + (error.code ?? 'erreur') + '] ' + error.message;
+    }
+  };
+  document.getElementById('import-charger')
+    .addEventListener('click',
+      () => runImport((text) => editor.importMermaid(text)));
+  document.getElementById('import-plantuml')
+    .addEventListener('click',
+      () => runImport((text) => editor.importPlantUml(text)));
 
   // Boîte à outils de l'hôte (critère du ticket insertion) :
   // toolbox="none" masque celle du composant, l'hôte branche la

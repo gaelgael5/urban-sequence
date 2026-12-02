@@ -20,6 +20,7 @@ import {
   type ErrorDetail,
   type UrbanSequenceErrorCode
 } from '../errors.ts';
+import { fromPlantUml } from '../convert/fromPlantUml.ts';
 import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
@@ -1410,6 +1411,48 @@ export class UrbanSequenceElement extends HTMLElement {
     };
     collectUnknown(doc.getRenderModel().rows);
     return { warnings };
+  }
+
+  /**
+   * Convertit un diagramme de séquence PlantUML en Mermaid puis le
+   * charge (contrat : importPlantUml) → `{ warnings }` — les
+   * avertissements PLANTUML_UNSUPPORTED (ligne, motif) suivis de
+   * ceux de l'import Mermaid. `PLANTUML_PARSE_ERROR` : le diagramme
+   * courant n'est pas remplacé.
+   */
+  importPlantUml(text: string): {
+    warnings: Array<{ message: string; code?: string; line?: number }>;
+  } {
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY', 'import demandé alors que readonly');
+      this.#emitError({ code: error.code, message: error.message });
+      throw error;
+    }
+    let converted: ReturnType<typeof fromPlantUml>;
+    try {
+      converted = fromPlantUml(text);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code,
+          message: error.message,
+          line: error.line
+        });
+      }
+      throw error;
+    }
+    for (const warning of converted.warnings) {
+      this.#emitError({
+        code: warning.code,
+        message: warning.message,
+        line: warning.line
+      });
+    }
+    const result = this.importMermaid(converted.mermaid);
+    return {
+      warnings: [ ...converted.warnings, ...result.warnings ]
+    };
   }
 
   /** → le Mermaid courant (contrat : exportMermaid) ;

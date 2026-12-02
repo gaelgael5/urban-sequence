@@ -59,6 +59,32 @@ d'erreur, formats stockés, délégués) est **figée** dans
 ce qui n'y figure pas est interne. Les libellés et messages d'erreur
 ne font pas partie du contrat : un hôte s'appuie sur les codes.
 
+## Import PlantUML — correspondances
+
+`importPlantUml(text)` (et la fonction pure `fromPlantUml`)
+convertissent un **diagramme de séquence** PlantUML, hors ligne.
+Aucune perte silencieuse : chaque construction non convertie produit
+un avertissement `PLANTUML_UNSUPPORTED` (ligne, motif). Choix
+documentés :
+
+| PlantUML | Mermaid |
+|---|---|
+| `->` / `-->` | `->>` / `-->>` |
+| `->>` / `-->>` (flèche fine) | `-)` / `--)` (asynchrone) |
+| `-x` / `--x` | `-x` / `--x` |
+| `<-`, `<--`, `x-`… (inversées) | participants échangés |
+| `boundary`, `control`, `entity`, `database`, `collections`, `queue` | `participant` + avertissement |
+| `par` … `else` | `par` … `and` |
+| `group [libellé]` | `critical libellé` (le libellé est conservé — `rect` n'en affiche pas) |
+| `note … end note` (multiligne) | une ligne, jointe par `<br/>` |
+| `' commentaire` | `%% commentaire` |
+| `autonumber [début [pas]]`, `title …` | identiques |
+
+Non converti (avertissement) : `activate` / `deactivate`,
+séparateurs `== … ==`, délais `...`, `|||`, `ref over`, `box`,
+`skinparam`, préprocesseur `!…`, couleurs, `create` / `destroy`,
+`header` / `footer` / `legend`.
+
 ## Thème
 
 Le dessin se règle par variables CSS posées sur l'élément (elles
