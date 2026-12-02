@@ -744,9 +744,9 @@ function withPhantomRow(model: RenderModel, place: InsertPlace & {
   return { ...model, rows: placed ?? [ ...model.rows, row ] };
 }
 
-/** Flèche provisoire d'un tracé, logée dans l'écart ouvert : depuis
- * la ligne de vie de départ jusqu'au destinataire (ou au pointeur),
- * ligne de vie visée en évidence. */
+/** Flèche provisoire d'un tracé, à la hauteur du curseur : depuis la
+ * ligne de vie de départ jusqu'au destinataire (ou au pointeur), ligne
+ * de vie visée en évidence ; l'écart ouvert montre la place. */
 function TraceOverlay(props: { view: TraceView }) {
   const { view } = props;
   return (
@@ -2419,14 +2419,14 @@ export class UrbanSequenceElement extends HTMLElement {
       }
     }
     const layout = this.#traceLayout ?? base;
-    const phantom = layout.messages.find((shape) => shape.id === PHANTOM_ID);
     origin = svg.getBoundingClientRect();
     const box = zone.getBoundingClientRect();
     const dx = origin.left - box.left;
-    const dy = origin.top - box.top;
     const from = layout.columns.find((column) => column.id === trace.from);
     const target = this.#columnAt(trace.lastX - origin.left, layout);
-    const y = (phantom?.y ?? trace.lastY - origin.top) + dy;
+    // la flèche provisoire suit le curseur, en face de lui ; l'écart
+    // montre la place où le message atterrira
+    const y = trace.lastY - box.top;
     this.#traceView = {
       x1: (from?.cx ?? 0) + dx,
       x2: target !== null && target.id !== trace.from

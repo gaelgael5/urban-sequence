@@ -270,5 +270,20 @@ describe('tracer un message', () => {
     expect(ids.indexOf(created)).toBe(ids.indexOf('m-7f3a') + 1);
     expect(element.getModel().items[ids.indexOf(created)].from).toBe('C');
   });
+
+  it('la flèche provisoire est en face du curseur', async () => {
+    const y = (lineOf('m-91c2').bottom + lineOf('m-0b44').top) / 2;
+    const box = headerOf('C').getBoundingClientRect();
+    pointer(headerOf('C'), 'pointerdown', box.left + 5, box.top + 5);
+    pointer(svg(), 'pointermove', lifeX('A') - 20, y);
+    pointer(svg(), 'pointermove', lifeX('A'), y);
+    const line = await until(() => root().querySelector('.us-trace-line'));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const r = root().querySelector('.us-trace-line').getBoundingClientRect();
+    expect(line).toBeTruthy();
+    expect(Math.abs((r.top + r.bottom) / 2 - y)).toBeLessThan(1.5);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    pointer(svg(), 'pointerup', lifeX('A'), y);
+  });
 });
 
