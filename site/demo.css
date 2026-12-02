@@ -81,14 +81,32 @@ main {
   padding: 0 12px 12px;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.actions .sep {
+  margin-left: 12px;
+  color: var(--muted);
+}
+
 .actions button {
   font: inherit;
   padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.actions button#renommer,
+.actions button.actif {
   background: var(--primary);
   color: #ffffff;
-  cursor: pointer;
 }
 
 .messages {

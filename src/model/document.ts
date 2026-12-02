@@ -16,6 +16,8 @@ import type {
   Block,
   ExtendEntry,
   Item,
+  Message,
+  Note,
   Participant,
   SequenceExtend,
   SequenceModel,
@@ -48,6 +50,36 @@ export interface OrphanWarning {
   code: 'ORPHAN_ITEM';
   id: string;
   message: string;
+}
+
+/* Modèle de RENDU (interne, pour src/render) : l'ordre du document
+ * avec les blocs imbriqués, plus ce qui n'est pas dans le modèle du
+ * contrat — le titre et les lignes inconnues, à dessiner comme
+ * repères discrets. */
+
+export interface RenderRowMessage { kind: 'message'; item: Message; }
+export interface RenderRowNote { kind: 'note'; item: Note; }
+export interface RenderRowBlock {
+  kind: 'block';
+  item: Block;
+  branches: Array<{
+    keyword: string;
+    label: string;
+    rows: RenderRow[];
+  }>;
+}
+export interface RenderRowUnknown { kind: 'unknown'; text: string; }
+export type RenderRow =
+  | RenderRowMessage
+  | RenderRowNote
+  | RenderRowBlock
+  | RenderRowUnknown;
+
+export interface RenderModel {
+  title: string | null;
+  autonumber: false | true | { start: number; step: number };
+  participants: Participant[];
+  rows: RenderRow[];
 }
 
 /** Champs modifiables par update() à ce stade (le reste viendra
@@ -292,6 +324,72 @@ export class SequenceDocument {
       autonumber: this.#autonumber,
       participants,
       items
+    };
+  }
+
+  /** Modèle de rendu (interne) : ordre du document, blocs imbriqués,
+   * titre et lignes inconnues comprises. */
+  getRenderModel(): RenderModel {
+    const model = this.getModel();
+    const itemById = new Map(model.items.map((item) => [ item.id, item ]));
+    let title: string | null = null;
+
+    const toRows = (nodes: CstNode[]): RenderRow[] => {
+      const rows: RenderRow[] = [];
+      for (const node of nodes) {
+        switch (node.kind) {
+          case 'raw': {
+            const trimmed = node.raw.trim();
+            if (trimmed === '' || trimmed.startsWith('%%')
+              || trimmed === 'sequenceDiagram'
+              || trimmed === 'end') { // fin d'un « box »
+              break;
+            }
+            const titleMatch = trimmed.match(/^title\s+(.+)$/);
+            if (titleMatch !== null && title === null) {
+              title = titleMatch[1];
+              break;
+            }
+            rows.push({ kind: 'unknown', text: trimmed });
+            break;
+          }
+          case 'autonumber':
+          case 'participant':
+            break;
+          case 'message':
+            rows.push({
+              kind: 'message',
+              item: itemById.get(node.idTag.id) as Message
+            });
+            break;
+          case 'note':
+            rows.push({
+              kind: 'note',
+              item: itemById.get(node.idTag.id) as Note
+            });
+            break;
+          case 'block':
+            rows.push({
+              kind: 'block',
+              item: itemById.get(node.idTag.id) as Block,
+              branches: node.branches.map((branch) => ({
+                keyword: branch.keyword,
+                label: branch.label,
+                rows: toRows(branch.children)
+              }))
+            });
+            break;
+        }
+      }
+      return rows;
+    };
+
+    const rows = toRows(this.#nodes);
+    return {
+      title,
+      autonumber: this.#autonumber,
+      participants: model.participants,
+      rows
     };
   }
 

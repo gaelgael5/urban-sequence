@@ -1,0 +1,290 @@
+/**
+ * Génère le SVG du diagramme à partir de la mise en page (layout.ts)
+ * et d'une palette (palette.ts). Chaîne SVG pure : la même sert au
+ * rendu vivant (palette var(), injectée dans le Shadow DOM) et au
+ * SVG autonome (palette résolue, getDiagramSvg).
+ *
+ * Chaque élément dessiné porte son identifiant de modèle en
+ * `data-item-id` — c'est la prise de la sélection (epic « Édition au
+ * dessin »).
+ */
+
+import type { ArrowKind } from '../contract/types.ts';
+import {
+  FONT_SIZE,
+  LINE_H,
+  type Layout,
+  type MessageShape
+} from './layout.ts';
+import type { Palette } from './palette.ts';
+
+const SELF_LOOP_W = 30;
+const SELF_LOOP_H = 18;
+const NUMBER_R = 9;
+
+function esc(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function textLines(
+  lines: string[],
+  x: number,
+  topY: number,
+  anchor: 'middle' | 'start',
+  className: string
+): string {
+  const spans = lines.map((line, i) =>
+    `<text class="${ className }" x="${ x }" `
+    + `y="${ topY + (i + 1) * LINE_H - 4 }" `
+    + `text-anchor="${ anchor }">${ esc(line) }</text>`);
+  return spans.join('');
+}
+
+function arrowStyle(arrow: ArrowKind): {
+  dashed: boolean;
+  marker: 'arrow' | 'async' | 'cross' | null;
+} {
+  const dashed = arrow.startsWith('dotted');
+  if (arrow.endsWith('-arrow')) {
+    return { dashed, marker: 'arrow' };
+  }
+  if (arrow.endsWith('-async')) {
+    return { dashed, marker: 'async' };
+  }
+  if (arrow.endsWith('-cross')) {
+    return { dashed, marker: 'cross' };
+  }
+  return { dashed, marker: null };
+}
+
+function messageSvg(message: MessageShape): string {
+  const { dashed, marker } = arrowStyle(message.arrow);
+  const lineClass = `us-msg-line${ dashed ? ' us-dashed' : '' }`;
+  const markerAttr = marker === null
+    ? ''
+    : ` marker-end="url(#us-${ marker })"`;
+  const parts: string[] = [];
+
+  const anchor = message.self ? 'start' : 'middle';
+  parts.push(textLines(
+    message.lines, message.labelX, message.labelTop, anchor, 'us-msg-text'));
+
+  if (message.self) {
+    const x = message.fromX;
+    parts.push(
+      `<path class="${ lineClass }" fill="none" d="M ${ x } ${ message.y } `
+      + `h ${ SELF_LOOP_W } v ${ SELF_LOOP_H } h ${ -SELF_LOOP_W + 4 }"`
+      + `${ markerAttr }/>`);
+  } else {
+    const direction = message.toX >= message.fromX ? 1 : -1;
+    const x2 = message.toX - direction * 2;
+    parts.push(
+      `<line class="${ lineClass }" x1="${ message.fromX }" `
+      + `y1="${ message.y }" x2="${ x2 }" y2="${ message.y }"`
+      + `${ markerAttr }/>`);
+  }
+
+  if (message.number !== null) {
+    const direction = message.self || message.toX >= message.fromX ? 1 : -1;
+    const cx = message.fromX + direction * (NUMBER_R + 2);
+    parts.push(
+      `<circle class="us-number" cx="${ cx }" cy="${ message.y }" `
+      + `r="${ NUMBER_R }"/>`
+      + `<text class="us-number-text" x="${ cx }" `
+      + `y="${ message.y + 3.5 }" text-anchor="middle">`
+      + `${ message.number }</text>`);
+  }
+
+  return `<g data-item-id="${ esc(message.id) }">${ parts.join('') }</g>`;
+}
+
+function actorSvg(cx: number, topY: number): string {
+  const head = topY + 7;
+  return `<g class="us-actor-figure">`
+    + `<circle cx="${ cx }" cy="${ head }" r="5" fill="none"/>`
+    + `<line x1="${ cx }" y1="${ head + 5 }" x2="${ cx }" `
+    + `y2="${ head + 16 }"/>`
+    + `<line x1="${ cx - 8 }" y1="${ head + 9 }" x2="${ cx + 8 }" `
+    + `y2="${ head + 9 }"/>`
+    + `<line x1="${ cx }" y1="${ head + 16 }" x2="${ cx - 7 }" `
+    + `y2="${ head + 24 }"/>`
+    + `<line x1="${ cx }" y1="${ head + 16 }" x2="${ cx + 7 }" `
+    + `y2="${ head + 24 }"/>`
+    + `</g>`;
+}
+
+export function renderSvg(layout: Layout, palette: Palette): string {
+  const out: string[] = [];
+  const actorExtra = layout.lifelineTop - layout.headerY
+    - layout.columns[0].boxH;
+
+  out.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${ layout.width }" `
+    + `height="${ layout.height }" `
+    + `viewBox="0 0 ${ layout.width } ${ layout.height }" `
+    + `font-family="${ esc(palette.fontFamily) }" `
+    + `font-size="${ FONT_SIZE }">`);
+
+  out.push(
+    '<defs>'
+    + `<marker id="us-arrow" viewBox="0 0 10 10" refX="9" refY="5" `
+    + `markerWidth="8" markerHeight="8" orient="auto-start-reverse">`
+    + `<path d="M 0 0 L 10 5 L 0 10 z" fill="${ palette.text }"/></marker>`
+    + `<marker id="us-async" viewBox="0 0 10 10" refX="9" refY="5" `
+    + `markerWidth="9" markerHeight="9" orient="auto-start-reverse">`
+    + `<path d="M 0 0 L 10 5 L 0 10" fill="none" `
+    + `stroke="${ palette.text }" stroke-width="1.4"/></marker>`
+    + `<marker id="us-cross" viewBox="0 0 10 10" refX="7" refY="5" `
+    + `markerWidth="9" markerHeight="9" orient="auto-start-reverse">`
+    + `<path d="M 2 2 L 8 8 M 8 2 L 2 8" fill="none" `
+    + `stroke="${ palette.text }" stroke-width="1.6"/></marker>`
+    + '</defs>');
+
+  out.push(
+    '<style>'
+    + `.us-title{font-weight:600;font-size:${ FONT_SIZE + 2 }px;`
+    + `fill:${ palette.text };}`
+    + `.us-lifeline{stroke:${ palette.border };stroke-dasharray:4 4;}`
+    + `.us-part-box{fill:${ palette.surface };stroke:${ palette.border };}`
+    + `.us-part-text{font-weight:600;fill:${ palette.text };}`
+    + `.us-actor-figure line,.us-actor-figure circle{`
+    + `stroke:${ palette.text };stroke-width:1.3;}`
+    + `.us-msg-line{stroke:${ palette.text };stroke-width:1.3;}`
+    + `.us-dashed{stroke-dasharray:5 3;}`
+    + `.us-msg-text{fill:${ palette.text };}`
+    + `.us-number{fill:${ palette.accent };}`
+    + `.us-number-text{fill:${ palette.surface };font-size:10px;}`
+    + `.us-note{fill:${ palette.noteFill };stroke:${ palette.noteBorder };}`
+    + `.us-note-text{fill:${ palette.text };}`
+    + `.us-block{fill:none;stroke:${ palette.border };rx:4;}`
+    + `.us-block-tag{fill:${ palette.accent };}`
+    + `.us-block-tag-text{fill:${ palette.surface };font-size:11px;`
+    + `font-weight:600;}`
+    + `.us-block-label{fill:${ palette.muted };font-style:italic;}`
+    + `.us-separator{stroke:${ palette.border };stroke-dasharray:4 4;}`
+    + `.us-unknown-pill{fill:none;stroke:${ palette.muted };`
+    + `stroke-dasharray:2 2;}`
+    + `.us-unknown-text{fill:${ palette.muted };font-size:11px;}`
+    + '</style>');
+
+  if (layout.title !== null) {
+    out.push(
+      `<text class="us-title" x="${ layout.title.x }" `
+      + `y="${ layout.title.y }" text-anchor="middle">`
+      + `${ esc(layout.title.text) }</text>`);
+  }
+
+  // lignes de vie (sous tout le reste)
+  for (const column of layout.columns) {
+    out.push(
+      `<line class="us-lifeline" x1="${ column.cx }" `
+      + `y1="${ layout.lifelineTop }" x2="${ column.cx }" `
+      + `y2="${ layout.lifelineBottom }"/>`);
+  }
+
+  // cadres de blocs (du plus englobant au plus imbriqué)
+  for (const block of layout.blocks) {
+    const parts: string[] = [];
+    // « rect rgb(…) » : la couleur est un fond, pas un libellé
+    const rectColor = block.type === 'rect'
+      && /^(rgba?\(|#[0-9a-fA-F]{3,8}$)/.test(block.label)
+      ? block.label
+      : null;
+    parts.push(
+      `<rect class="us-block" x="${ block.x }" y="${ block.y }" `
+      + `width="${ block.w }" height="${ block.h }" rx="4"`
+      + (rectColor === null
+        ? ''
+        : ` style="fill:${ esc(rectColor) };fill-opacity:0.45"`)
+      + '/>');
+    if (rectColor !== null) {
+      out.push(
+        `<g data-item-id="${ esc(block.id) }">${ parts.join('') }</g>`);
+      continue;
+    }
+    const tagW = block.type.length * 7 + 14;
+    parts.push(
+      `<path class="us-block-tag" d="M ${ block.x } ${ block.y } `
+      + `h ${ tagW } v 14 l -7 6 h ${ -(tagW - 7) } z"/>`
+      + `<text class="us-block-tag-text" x="${ block.x + tagW / 2 - 2 }" `
+      + `y="${ block.y + 13 }" text-anchor="middle">`
+      + `${ esc(block.type) }</text>`);
+    if (block.label !== '') {
+      parts.push(
+        `<text class="us-block-label" x="${ block.x + tagW + 10 }" `
+        + `y="${ block.y + 13 }">[${ esc(block.label) }]</text>`);
+    }
+    for (const separator of block.separators) {
+      parts.push(
+        `<line class="us-separator" x1="${ block.x }" `
+        + `y1="${ separator.y }" x2="${ block.x + block.w }" `
+        + `y2="${ separator.y }"/>`
+        + `<text class="us-block-label" x="${ block.x + 10 }" `
+        + `y="${ separator.y + LINE_H - 4 }">`
+        + `[${ esc(separator.label) }]</text>`);
+    }
+    out.push(
+      `<g data-item-id="${ esc(block.id) }">${ parts.join('') }</g>`);
+  }
+
+  // notes
+  for (const note of layout.notes) {
+    out.push(
+      `<g data-item-id="${ esc(note.id) }">`
+      + `<rect class="us-note" x="${ note.x }" y="${ note.y }" `
+      + `width="${ note.w }" height="${ note.h }" rx="3"/>`
+      + textLines(note.lines, note.x + note.w / 2,
+        note.y + (note.h - note.lines.length * LINE_H) / 2,
+        'middle', 'us-note-text')
+      + '</g>');
+  }
+
+  // messages
+  for (const message of layout.messages) {
+    out.push(messageSvg(message));
+  }
+
+  // lignes inconnues : repère discret + info-bulle
+  for (const unknown of layout.unknowns) {
+    const shortText = unknown.text.length > 28
+      ? unknown.text.slice(0, 27) + '…'
+      : unknown.text;
+    out.push(
+      `<g class="us-unknown"><title>${ esc(unknown.text) }</title>`
+      + `<rect class="us-unknown-pill" x="${ unknown.x }" `
+      + `y="${ unknown.y }" width="14" height="12" rx="6"/>`
+      + `<text class="us-unknown-text" x="${ unknown.x + 20 }" `
+      + `y="${ unknown.y + 10 }">${ esc(shortText) }</text></g>`);
+  }
+
+  // participants, en tête et en pied (par-dessus les lignes de vie)
+  for (const column of layout.columns) {
+    for (const baseY of [ layout.headerY, layout.footerY ]) {
+      const parts: string[] = [];
+      if (column.type === 'actor') {
+        parts.push(actorSvg(column.cx, baseY));
+        parts.push(textLines(column.lines, column.cx,
+          baseY + actorExtra + 2, 'middle', 'us-part-text'));
+      } else {
+        parts.push(
+          `<rect class="us-part-box" `
+          + `x="${ column.cx - column.boxW / 2 }" `
+          + `y="${ baseY + actorExtra }" width="${ column.boxW }" `
+          + `height="${ column.boxH }" rx="4"/>`);
+        parts.push(textLines(column.lines, column.cx,
+          baseY + actorExtra
+            + (column.boxH - column.lines.length * LINE_H) / 2,
+          'middle', 'us-part-text'));
+      }
+      out.push(
+        `<g data-item-id="${ esc(column.id) }">${ parts.join('') }</g>`);
+    }
+  }
+
+  out.push('</svg>');
+  return out.join('');
+}

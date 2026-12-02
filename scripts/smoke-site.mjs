@@ -66,10 +66,13 @@ server.listen(0, async () => {
       Boolean(customElements.get('urban-sequence')));
     check('l’élément <urban-sequence> est défini', true);
 
-    await page.waitForFunction(() =>
-      (document.getElementById('editeur')
-        ?.shadowRoot?.textContent ?? '').includes('chargé'));
-    check('l’élément a chargé le fichier d’exemple (setSource)', true);
+    await page.waitForFunction(() => {
+      const svg = document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('svg');
+      return Boolean(svg)
+        && svg.textContent.includes('Créer la commande');
+    });
+    check('l’élément dessine le fichier d’exemple (setSource → SVG)', true);
 
     await page.waitForFunction(() =>
       (document.getElementById('source-mermaid')
@@ -93,6 +96,22 @@ server.listen(0, async () => {
     check('update() réécrit la ligne touchée et émet le changement',
       (await textOf('source-mermaid'))
         .includes('C->>A: Créer la commande (bis)'));
+    check('le dessin suit la modification',
+      await page.evaluate(() =>
+        (document.getElementById('editeur')
+          ?.shadowRoot?.querySelector('svg')?.textContent ?? '')
+          .includes('(bis)')));
+
+    // thème : les variables CSS changent le dessin à chaud
+    await page.click('[data-theme="ossie"]');
+    await page.waitForTimeout(400);
+    check('le thème Ossie recolore les numéros (variables CSS)',
+      await page.evaluate(() => {
+        const chip = document.getElementById('editeur')
+          ?.shadowRoot?.querySelector('circle.us-number');
+        return chip !== null
+          && getComputedStyle(chip).fill === 'rgb(15, 92, 85)';
+      }));
 
     check('aucune erreur JavaScript sur la page', pageErrors.length === 0);
     if (pageErrors.length > 0) {

@@ -16,9 +16,18 @@ import {
 import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence } from '../model/parse.ts';
+import { layoutDiagram } from '../render/layout.ts';
+import { createMeasurer } from '../render/measure.ts';
+import {
+  effectiveFontFamily,
+  livePalette,
+  resolvedPalette
+} from '../render/palette.ts';
+import { renderSvg } from '../render/svg.ts';
 
 /* Styles internes du composant : dans le Shadow DOM, jamais dans la
- * page hôte. */
+ * page hôte. Le thème passe par les variables --urban-sequence-*
+ * posées sur l'élément (voir src/render/palette.ts). */
 const COMPONENT_CSS = `
 :host {
   display: block;
@@ -34,16 +43,26 @@ const COMPONENT_CSS = `
   border-radius: 6px;
   background: #fbfcfc;
   color: #3c4a52;
-  font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: 14px/1.5 var(--urban-sequence-font-family, system-ui,
+    -apple-system, 'Segoe UI', Roboto, sans-serif);
+}
+.urban-sequence-container.us-has-diagram {
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  background: var(--urban-sequence-surface, #ffffff);
+}
+.urban-sequence-diagram svg {
+  display: block;
 }
 .urban-sequence-waiting,
-.urban-sequence-status {
+.urban-sequence-empty {
   max-width: 44em;
   padding: 16px 20px;
   text-align: center;
 }
-.urban-sequence-waiting strong,
-.urban-sequence-status strong {
+.urban-sequence-waiting strong {
   display: block;
   margin-bottom: 6px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -61,7 +80,8 @@ const COMPONENT_CSS = `
 
 type ViewState =
   | { kind: 'empty' }
-  | { kind: 'loaded'; participants: number; items: number }
+  | { kind: 'empty-diagram' }
+  | { kind: 'diagram'; svg: string }
   | { kind: 'error'; code: string; message: string; line?: number };
 
 function View({ state }: { state: ViewState }) {
@@ -79,17 +99,19 @@ function View({ state }: { state: ViewState }) {
       </div>
     );
   }
-  if (state.kind === 'loaded') {
+  if (state.kind === 'diagram') {
     return (
-      <div className="urban-sequence-status">
-        <strong>&lt;urban-sequence&gt;</strong>
-        <span>
-          Diagramme de séquence chargé — {state.participants}
-          {' '}participant{state.participants > 1 ? 's' : ''},
-          {' '}{state.items} élément{state.items > 1 ? 's' : ''}.
-          Le dessin arrive avec le ticket «&nbsp;Rendu SVG
-          maison&nbsp;».
-        </span>
+      <div
+        className="urban-sequence-diagram"
+        dangerouslySetInnerHTML={{ __html: state.svg }}
+      />
+    );
+  }
+  if (state.kind === 'empty-diagram') {
+    return (
+      <div className="urban-sequence-empty">
+        Diagramme vide — ajoutez des participants et des messages au
+        texte Mermaid (<code>setSource</code>).
       </div>
     );
   }
@@ -97,23 +119,25 @@ function View({ state }: { state: ViewState }) {
     <div className="urban-sequence-waiting">
       <strong>&lt;urban-sequence&gt;</strong>
       <span>
-        Éditeur de diagrammes de séquence — squelette en place, le
-        dessin du diagramme arrive avec le ticket «&nbsp;Rendu SVG
-        maison&nbsp;».
+        Éditeur de diagrammes de séquence — chargez un diagramme avec
+        <code> setSource(&#123; mermaid &#125;)</code>.
       </span>
     </div>
   );
 }
 
+const measure = createMeasurer();
+
 /**
  * `<urban-sequence>` — éditeur de diagrammes de séquence stockés en
  * Mermaid pur (`.mmd`) plus une annexe `.extend.yaml`.
  *
- * La surface publique est figée par `docs/contrat.yaml`. À ce stade :
+ * La surface publique est figée par `docs/contrat.yaml`. En place :
  * `setSource` / `getSource` / `getModel` (réécriture sans perte),
  * `update(id, patch)` limité au libellé, au texte d'une note et à
- * l'annexe ; le rendu du diagramme arrive avec le ticket « Rendu SVG
- * maison ».
+ * l'annexe, et le dessin SVG maison (`getDiagramSvg`). Chaque
+ * élément dessiné porte son `data-item-id` — prise de la sélection
+ * de l'epic « Édition au dessin ».
  */
 export class UrbanSequenceElement extends HTMLElement {
   #container: HTMLDivElement;
@@ -142,6 +166,8 @@ export class UrbanSequenceElement extends HTMLElement {
   }
 
   #render(): void {
+    this.#container.classList.toggle('us-has-diagram',
+      this.#state.kind === 'diagram');
     this.#root?.render(<View state={this.#state} />);
   }
 
@@ -151,6 +177,19 @@ export class UrbanSequenceElement extends HTMLElement {
       bubbles: true,
       composed: true
     }));
+  }
+
+  /** Reconstruit le dessin depuis le document courant. */
+  #refreshDiagram(): void {
+    if (this.#doc === null) {
+      return;
+    }
+    const layout = layoutDiagram(
+      this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+    this.#state = layout === null
+      ? { kind: 'empty-diagram' }
+      : { kind: 'diagram', svg: renderSvg(layout, livePalette()) };
+    this.#render();
   }
 
   /** Propriété du contrat : readonly (reflétée sur l'attribut). */
@@ -167,7 +206,7 @@ export class UrbanSequenceElement extends HTMLElement {
    * `extend` : objet du contrat, ou texte YAML du fichier
    * `.extend.yaml` servi tel quel. Un Mermaid invalide n'est jamais
    * perdu : il est conservé, l'erreur est émise (`PARSE_ERROR` /
-   * `NOT_SEQUENCE`) et affichée.
+   * `NOT_SEQUENCE`) et affichée à la place du dessin.
    */
   setSource(source: {
     mermaid: string;
@@ -196,13 +235,7 @@ export class UrbanSequenceElement extends HTMLElement {
     }
 
     this.#doc = new SequenceDocument(parsed, extend);
-    const model = this.#doc.getModel();
-    this.#state = {
-      kind: 'loaded',
-      participants: model.participants.length,
-      items: model.items.length
-    };
-    this.#render();
+    this.#refreshDiagram();
 
     for (const warning of parsed.warnings) {
       // DUPLICATE_ID : proposé au contrat (ajout mineur), voir
@@ -243,10 +276,31 @@ export class UrbanSequenceElement extends HTMLElement {
     return { autonumber: false, participants: [], items: [] };
   }
 
+  /** → SVG courant, autonome (styles et thème intégrés), pour une
+   * vignette (contrat : getDiagramSvg). */
+  getDiagramSvg(): Promise<string> {
+    if (this.#doc === null) {
+      return Promise.resolve(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
+        + 'height="40"><text x="10" y="25">(aucun diagramme)</text>'
+        + '</svg>');
+    }
+    const layout = layoutDiagram(
+      this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+    if (layout === null) {
+      return Promise.resolve(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
+        + 'height="40"><text x="10" y="25">(diagramme vide)</text>'
+        + '</svg>');
+    }
+    return Promise.resolve(renderSvg(layout, resolvedPalette(this)));
+  }
+
   /**
    * Modifie un item (contrat : update). À ce stade : `label`
    * (message, participant déclaré), `text` (note), `extend` (tous
-   * les items). Émet `urban-sequence-change`.
+   * les items). Émet `urban-sequence-change` et met le dessin à
+   * jour.
    */
   update(id: string, patch: UpdatePatch): void {
     if (this.readonly) {
@@ -280,13 +334,7 @@ export class UrbanSequenceElement extends HTMLElement {
       throw error;
     }
 
-    const model = this.#doc.getModel();
-    this.#state = {
-      kind: 'loaded',
-      participants: model.participants.length,
-      items: model.items.length
-    };
-    this.#render();
+    this.#refreshDiagram();
 
     this.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
       detail: this.#doc.getSource(),

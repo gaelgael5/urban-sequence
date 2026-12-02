@@ -72,10 +72,9 @@ describe('<urban-sequence> : source et modèle', () => {
     expect(model.autonumber).toBe(true);
   });
 
-  it('affiche l’état chargé dans son Shadow DOM', async () => {
+  it('dessine le diagramme dans son Shadow DOM', async () => {
     element.setSource({ mermaid: exemple });
-    await until(() =>
-      element.shadowRoot.textContent.includes('chargé'));
+    await until(() => element.shadowRoot.querySelector('svg'));
   });
 
   it('update émet urban-sequence-change avec { mermaid, extend }', () => {

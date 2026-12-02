@@ -61,4 +61,38 @@ export async function wire(mod, { fixturesBase }) {
       editor.update(first.id, { label: first.label + ' (bis)' });
     }
   });
+
+  // Thème par variables CSS --urban-sequence-* posées sur l'élément.
+  const THEMES = {
+    defaut: {},
+    ossie: {
+      '--urban-sequence-font-family':
+        "'IBM Plex Sans', system-ui, sans-serif",
+      '--urban-sequence-accent': '#0f5c55',
+      '--urban-sequence-surface': '#ffffff',
+      '--urban-sequence-text': '#13232e',
+      '--urban-sequence-border': '#c3d2d5',
+      '--urban-sequence-note-background': '#eef3f4',
+      '--urban-sequence-note-border': '#c3d2d5'
+    }
+  };
+  const VARIABLES = [ ...new Set(
+    Object.values(THEMES).flatMap((theme) => Object.keys(theme))) ];
+  for (const button of document.querySelectorAll('[data-theme]')) {
+    button.addEventListener('click', () => {
+      for (const name of VARIABLES) {
+        editor.style.removeProperty(name);
+      }
+      for (const [ name, value ]
+        of Object.entries(THEMES[button.dataset.theme] ?? {})) {
+        editor.style.setProperty(name, value);
+      }
+      // la police change : recharger pour re-mesurer la mise en page
+      editor.setSource(editor.getSource());
+      refresh();
+      for (const other of document.querySelectorAll('[data-theme]')) {
+        other.classList.toggle('actif', other === button);
+      }
+    });
+  }
 }

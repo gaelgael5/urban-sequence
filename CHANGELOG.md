@@ -6,6 +6,31 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Rendu SVG maison (epic « Socle ») :
+
+- **Dessin à partir du modèle**, sans Mermaid.js : participants
+  (boîte) et acteurs (bonhomme) en tête et en pied, lignes de vie,
+  les 8 types de flèches, auto-messages, notes (gauche / droite /
+  sur un ou plusieurs participants), blocs imbriqués avec type,
+  libellé et séparateurs de branches, numéros `autonumber`, titre ;
+  `rect rgb(…)` colore le fond. Libellés longs : retour à la ligne
+  (`<br/>` respecté), largeur de colonnes adaptée aux contraintes —
+  pas de chevauchement de textes (testé sur toutes les fixtures).
+- Chaque élément dessiné porte son **`data-item-id`** — la prise de
+  la sélection de l'epic « Édition au dessin ».
+- **Lignes inconnues** : repère discret grisé avec info-bulle
+  portant le texte, sans casser la mise en page.
+- **Thème par variables CSS** `--urban-sequence-*` (font-family,
+  text, muted, accent, surface, border, note-background,
+  note-border), même mécanisme qu'urban-dmn ; le dessin suit les
+  variables à chaud.
+- **`getDiagramSvg()`** : SVG autonome (styles et thème résolus
+  intégrés), pour une vignette.
+- Performance : 30 participants × 300 messages en moins d'une
+  seconde, défilement dans l'élément. Diagramme vide : état lisible.
+- Démonstration : le dessin remplace le texte d'attente ; boutons de
+  thème (Défaut / Ossie).
+
 Parseur Mermaid et réécriture sans perte (epic « Socle ») :
 
 - **Parseur TypeScript** `sequenceDiagram` → modèle du contrat, et
