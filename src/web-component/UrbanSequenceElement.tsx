@@ -50,6 +50,33 @@ const MOVE_GUTTER = 32;
  * plutôt qu'un clic. */
 const LASSO_THRESHOLD = 5;
 
+/** Tolérance (px) autour d'une ligne de vie pour le destinataire d'un
+ * tracé (au moins une demi-boîte de participant). */
+const TRACE_REACH = 36;
+
+/** Demi-écart entre deux lignes du dessin : place du repère
+ * d'insertion entre deux éléments. */
+const ROW_GAP_HALF = 7;
+
+/** Tracé d'un message en cours : participant de départ, point d'appui
+ * (écran), seuil franchi ou non. */
+interface TraceState {
+  from: string;
+  pointerId: number;
+  x: number;
+  y: number;
+  active: boolean;
+}
+
+/** Vue provisoire d'un tracé, en coordonnées de la zone du dessin. */
+interface TraceView {
+  x1: number;
+  x2: number;
+  y: number;
+  targetX: number | null;
+  slotY: number | null;
+}
+
 /** Portée d'un clic (px) : au-delà, le clic est dans le vide. */
 const CLICK_REACH = 28;
 
@@ -133,6 +160,33 @@ const COMPONENT_CSS = `
   /* un glissement trace le lasso, il ne sélectionne pas le texte */
   user-select: none;
   -webkit-user-select: none;
+}
+.us-trace {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+.us-trace-line {
+  stroke: var(--urban-sequence-accent, #0f5c55);
+  stroke-width: 2;
+}
+.us-trace-head {
+  fill: var(--urban-sequence-accent, #0f5c55);
+}
+.us-trace-target {
+  stroke: var(--urban-sequence-accent, #0f5c55);
+  stroke-width: 3;
+  opacity: 0.35;
+}
+.us-trace-slot {
+  stroke: var(--urban-sequence-accent, #0f5c55);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
 }
 .us-lasso {
   position: absolute;
@@ -623,6 +677,33 @@ function Toolbox(props: {
   );
 }
 
+/** Flèche provisoire d'un tracé : depuis la ligne de vie de départ
+ * jusqu'au pointeur, ligne de vie visée en évidence, repère de la
+ * place d'insertion. */
+function TraceOverlay(props: { view: TraceView }) {
+  const { view } = props;
+  return (
+    <svg className="us-trace" aria-hidden="true">
+      <defs>
+        <marker id="us-trace-head" viewBox="0 0 10 10" refX="9" refY="5"
+          markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" className="us-trace-head" />
+        </marker>
+      </defs>
+      {view.slotY !== null && (
+        <line className="us-trace-slot" x1="0" x2="100%"
+          y1={view.slotY} y2={view.slotY} />
+      )}
+      {view.targetX !== null && (
+        <line className="us-trace-target" x1={view.targetX}
+          x2={view.targetX} y1="0" y2="100%" />
+      )}
+      <line className="us-trace-line" x1={view.x1} y1={view.y}
+        x2={view.x2} y2={view.y} markerEnd="url(#us-trace-head)" />
+    </svg>
+  );
+}
+
 const WRAP_CHOICES: Array<[ string, string ]> = [
   [ 'alt', 'Si / Sinon' ],
   [ 'opt', 'Optionnel' ],
@@ -914,6 +995,8 @@ function View(props: {
   lasso: { left: number; top: number; width: number; height: number }
     | null;
   onDiagramPointer: (event: React.PointerEvent<HTMLDivElement>) => void;
+  /** Tracé d'un message en cours (flèche provisoire). */
+  trace: TraceView | null;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
@@ -1021,6 +1104,7 @@ function View(props: {
             {props.lasso !== null && (
               <div className="us-lasso" style={props.lasso} />
             )}
+            {props.trace !== null && <TraceOverlay view={props.trace} />}
             {props.toolbox === null && wrapBar}
             {props.toolbox === null && insertHint}
             {props.propsWindow !== null && props.windowItem !== null && (
@@ -1120,6 +1204,10 @@ export class UrbanSequenceElement extends HTMLElement {
   #suppressClick = false;
   /** Élément survolé (celui qu'un clic sélectionnerait). */
   #hoverId: string | null = null;
+  /** Tracé d'un message en cours (appui sur un participant). */
+  #trace: TraceState | null = null;
+  #traceView: TraceView | null = null;
+  #traceKey: ((event: KeyboardEvent) => void) | null = null;
 
   constructor() {
     super();
@@ -1218,6 +1306,7 @@ export class UrbanSequenceElement extends HTMLElement {
           this.#render();
         }}
         lasso={this.#lassoView}
+        trace={this.#traceView}
         onDiagramPointer={(event) => this.#onDiagramPointer(event)}
         onDiagramClick={(event) => this.#onDiagramClick(event)}
         onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
@@ -1937,12 +2026,32 @@ export class UrbanSequenceElement extends HTMLElement {
     if (event.type === 'pointerdown') {
       this.#suppressClick = false;
       this.#lassoStart = null;
+      this.#trace = null;
       const target = event.target as Element;
       if (event.button !== 0 || this.#doc === null
         || this.#pendingInsert !== null
-        || target.closest('g[data-item-id], button, input, select, '
-          + 'textarea, .urban-sequence-props, .us-wrap-bar, '
+        || target.closest('button, input, select, textarea, '
+          + '.urban-sequence-props, .us-wrap-bar, '
           + '.us-move-controls') !== null) {
+        return;
+      }
+      // un appui dont l'élément le plus proche est un participant
+      // démarre un tracé de message ; depuis le vide, un lasso — les
+      // deux gestes ne se confondent jamais
+      const hit = this.#itemAt(zone, target, event.clientX, event.clientY);
+      if (hit !== null && this.#isParticipant(hit)) {
+        if (!this.readonly) {
+          this.#trace = {
+            from: hit,
+            pointerId: event.pointerId,
+            x: event.clientX,
+            y: event.clientY,
+            active: false
+          };
+        }
+        return;
+      }
+      if (target.closest('g[data-item-id]') !== null) {
         return;
       }
       this.#lassoStart = {
@@ -1953,6 +2062,11 @@ export class UrbanSequenceElement extends HTMLElement {
       };
       return;
     }
+    if (this.#trace !== null && event.pointerId === this.#trace.pointerId
+      && event.type !== 'pointerleave') {
+      this.#onTracePointer(event, zone);
+      return;
+    }
     const start = this.#lassoStart;
     if (event.type === 'pointermove' && this.#lassoClient === null) {
       this.#updateHover(zone, event.target as Element,
@@ -1960,10 +2074,7 @@ export class UrbanSequenceElement extends HTMLElement {
     }
     if (event.type === 'pointerleave') {
       zone.style.cursor = '';
-      for (const node of zone.querySelectorAll('g.us-hover')) {
-        node.classList.remove('us-hover');
-      }
-      this.#hoverId = null;
+      this.#clearHover(zone);
       return;
     }
     if (start === null || event.pointerId !== start.pointerId) {
@@ -2037,6 +2148,263 @@ export class UrbanSequenceElement extends HTMLElement {
         ?.focus();
     }
     this.#render();
+  }
+
+  #isParticipant(id: string): boolean {
+    return this.#doc !== null && this.#doc.getModel().participants
+      .some((participant) => participant.id === id);
+  }
+
+  /** Tracé d'un message (contrat : comportements.trace) : appui sur un
+   * participant, glissement au-delà du seuil, relâchement sur le
+   * destinataire → message inséré à la hauteur du relâchement, puis
+   * sélectionné. Relâché ailleurs, ou Échap : rien ne change. */
+  #onTracePointer(event: React.PointerEvent<HTMLDivElement>,
+    zone: HTMLElement): void {
+    const trace = this.#trace as TraceState;
+    const svg = zone.querySelector('svg');
+    const layout = this.#lastLayout;
+    if (event.type === 'pointermove') {
+      if (!trace.active && Math.hypot(event.clientX - trace.x,
+        event.clientY - trace.y) < LASSO_THRESHOLD) {
+        return;
+      }
+      if (!trace.active) {
+        trace.active = true;
+        try {
+          zone.setPointerCapture(event.pointerId);
+        } catch {
+          // pointeur synthétique : sans capture
+        }
+        this.#traceKey = (key: KeyboardEvent) => {
+          if (key.key === 'Escape') {
+            key.preventDefault();
+            this.#endTrace();
+            this.#suppressClick = true;
+            this.#render();
+          }
+        };
+        window.addEventListener('keydown', this.#traceKey, true);
+        this.#clearHover(zone);
+        zone.style.cursor = 'crosshair';
+      }
+      if (svg === null || layout === null) {
+        return;
+      }
+      const origin = svg.getBoundingClientRect();
+      const box = zone.getBoundingClientRect();
+      const px = event.clientX - origin.left;
+      const py = event.clientY - origin.top;
+      const dx = origin.left - box.left;
+      const dy = origin.top - box.top;
+      const from = layout.columns.find((column) => column.id === trace.from);
+      const target = this.#columnAt(px);
+      const slot = this.#dropSlotY(py);
+      this.#traceView = {
+        x1: (from?.cx ?? px) + dx,
+        x2: event.clientX - box.left,
+        y: event.clientY - box.top,
+        targetX: target === null ? null : target.cx + dx,
+        slotY: slot === null ? null : slot + dy
+      };
+      if (this.#lassoFrame === 0) {
+        this.#lassoFrame = requestAnimationFrame(() => {
+          this.#lassoFrame = 0;
+          this.#render();
+        });
+      }
+      return;
+    }
+    // pointerup / pointercancel
+    const wasActive = trace.active;
+    this.#endTrace();
+    if (!wasActive) {
+      return; // simple clic sur le participant : géré par onClick
+    }
+    this.#suppressClick = true;
+    setTimeout(() => {
+      this.#suppressClick = false;
+    }, 0);
+    zone.style.cursor = '';
+    if (event.type === 'pointerup' && svg !== null && layout !== null
+      && this.#doc !== null && !this.readonly) {
+      const origin = svg.getBoundingClientRect();
+      const target = this.#columnAt(event.clientX - origin.left);
+      if (target !== null) {
+        const id = this.#doc.insertMessage({
+          from: trace.from,
+          to: target.id,
+          label: 'message',
+          arrow: 'solid-arrow',
+          ...this.#dropPlace(event.clientY - origin.top)
+        });
+        this.#afterStructuralChange();
+        const box = zone.getBoundingClientRect();
+        this.#anchor = id;
+        this.#applySelection([ id ], {
+          emit: true,
+          windowAt: {
+            x: Math.max(4, event.clientX - box.left + 10),
+            y: Math.max(4, event.clientY - box.top + 10)
+          }
+        });
+        (zone.closest('.urban-sequence-diagram-wrap') as HTMLElement | null)
+          ?.focus();
+        return;
+      }
+    }
+    this.#render();
+  }
+
+  #endTrace(): void {
+    this.#trace = null;
+    this.#traceView = null;
+    if (this.#traceKey !== null) {
+      window.removeEventListener('keydown', this.#traceKey, true);
+      this.#traceKey = null;
+    }
+  }
+
+  #clearHover(zone: HTMLElement): void {
+    for (const node of zone.querySelectorAll('g.us-hover')) {
+      node.classList.remove('us-hover');
+    }
+    this.#hoverId = null;
+  }
+
+  /** Participant dont la ligne de vie est sous le pointeur (abscisse
+   * dans le dessin), avec une tolérance d'une demi-boîte. */
+  #columnAt(px: number): Layout['columns'][number] | null {
+    const layout = this.#lastLayout;
+    if (layout === null) {
+      return null;
+    }
+    let best: Layout['columns'][number] | null = null;
+    for (const column of layout.columns) {
+      const distance = Math.abs(px - column.cx);
+      if (distance <= Math.max(column.boxW / 2, TRACE_REACH)
+        && (best === null || distance < Math.abs(px - best.cx))) {
+        best = column;
+      }
+    }
+    return best;
+  }
+
+  /** Place dans l'ordre du diagramme d'un message relâché à l'ordonnée
+   * `py` (dessin) : dans la branche de bloc qui contient `py`, après
+   * l'élément au-dessus, sinon avant celui au-dessous, sinon dans la
+   * branche vide ; au niveau du diagramme, fin par défaut. */
+  #dropPlace(py: number): {
+    after?: string;
+    before?: string;
+    into?: { block: string; branch: number };
+  } {
+    const found = this.#dropContainer(py);
+    if (found === null) {
+      return {};
+    }
+    const { children, into } = found;
+    const above = children.filter((id) => {
+      const extent = this.#extentOf(id);
+      return extent !== null && (extent.top + extent.bottom) / 2 < py;
+    });
+    if (above.length > 0) {
+      return { after: above[above.length - 1] };
+    }
+    if (children.length > 0) {
+      return { before: children[0] };
+    }
+    return into === null ? {} : { into };
+  }
+
+  /** Ordonnée du repère d'insertion pour `py` (dessin). */
+  #dropSlotY(py: number): number | null {
+    const layout = this.#lastLayout;
+    const found = this.#dropContainer(py);
+    if (layout === null || found === null) {
+      return null;
+    }
+    const place = this.#dropPlace(py);
+    if (place.after !== undefined) {
+      return (this.#extentOf(place.after)?.bottom ?? py) + ROW_GAP_HALF;
+    }
+    if (place.before !== undefined) {
+      return (this.#extentOf(place.before)?.top ?? py) - ROW_GAP_HALF;
+    }
+    if (found.top !== null) {
+      return found.top + ROW_GAP_HALF;
+    }
+    return layout.lifelineTop + ROW_GAP_HALF;
+  }
+
+  /** Conteneur (niveau du diagramme ou branche de bloc) qui contient
+   * l'ordonnée `py`, avec ses enfants dans l'ordre du document. */
+  #dropContainer(py: number): {
+    children: string[];
+    into: { block: string; branch: number } | null;
+    top: number | null;
+  } | null {
+    const layout = this.#lastLayout;
+    if (layout === null || this.#doc === null) {
+      return null;
+    }
+    const model = this.#doc.getModel();
+    const nested = new Set<string>();
+    for (const item of model.items) {
+      if (item.kind === 'block') {
+        for (const branch of item.branches) {
+          branch.children.forEach((child) => nested.add(child));
+        }
+      }
+    }
+    let children = model.items
+      .filter((item) => !nested.has(item.id))
+      .map((item) => item.id);
+    let into: { block: string; branch: number } | null = null;
+    let top: number | null = null;
+    for (;;) {
+      const block = children
+        .map((id) => layout.blocks.find((shape) => shape.id === id))
+        .find((shape) => shape !== undefined
+          && py > shape.y && py < shape.y + shape.h);
+      const item = block === undefined
+        ? undefined
+        : model.items.find((entry) => entry.id === block.id);
+      if (block === undefined || item?.kind !== 'block') {
+        return { children, into, top };
+      }
+      let branch = 0;
+      block.separators.forEach((separator, index) => {
+        if (py >= separator.y) {
+          branch = index + 1;
+        }
+      });
+      top = branch === 0
+        ? block.y + TAG_H
+        : block.separators[branch - 1].y + TAG_H;
+      into = { block: block.id, branch };
+      children = [ ...(item.branches[branch]?.children ?? []) ];
+    }
+  }
+
+  /** Étendue verticale d'un élément dans le dessin. */
+  #extentOf(id: string): { top: number; bottom: number } | null {
+    const layout = this.#lastLayout;
+    if (layout === null) {
+      return null;
+    }
+    const message = layout.messages.find((shape) => shape.id === id);
+    if (message !== undefined) {
+      return {
+        top: message.labelTop,
+        bottom: message.y + (message.self ? SELF_LOOP_H : 0)
+      };
+    }
+    const shape = [ ...layout.notes, ...layout.blocks ]
+      .find((entry) => entry.id === id);
+    return shape === undefined
+      ? null
+      : { top: shape.y, bottom: shape.y + shape.h };
   }
 
   /** Éléments entièrement contenus dans le rectangle (coordonnées du

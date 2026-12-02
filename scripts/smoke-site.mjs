@@ -174,8 +174,43 @@ server.listen(0, async () => {
         document.getElementById('editeur').getSelection()
           .map((item) => item.id)) === '["b-2k9d"]'));
 
-    // fenêtre intégrée : l'hôte sans grille n'appelle pas preventDefault
+    // tracé d'un message à la vraie souris, boîte à outils de l'hôte
+    // (toolbox="none", comme dans Ossie)
     await page.click('details.options summary');
+    await page.click('#toolbox-hote');
+    const ends = await page.evaluate(() => {
+      const root = document.getElementById('editeur').shadowRoot;
+      const box = (id) => root.querySelector(`g[data-item-id="${ id }"]`)
+        .getBoundingClientRect();
+      const client = box('C');
+      const api = box('A');
+      const svg = root.querySelector('svg').getBoundingClientRect();
+      return {
+        x1: (client.left + client.right) / 2,
+        y1: (client.top + client.bottom) / 2,
+        x2: (api.left + api.right) / 2,
+        y2: svg.bottom - 70
+      };
+    });
+    const countBefore = await page.evaluate(() =>
+      document.getElementById('editeur').getModel().items.length);
+    await page.mouse.move(ends.x1, ends.y1);
+    await page.mouse.down();
+    await page.mouse.move(ends.x1 + 30, ends.y1 + 40, { steps: 4 });
+    await page.mouse.move(ends.x2, ends.y2, { steps: 6 });
+    await page.mouse.up();
+    check('tracé à la souris avec toolbox="none" : message C->>A créé et sélectionné',
+      await page.evaluate((count) => {
+        const editor = document.getElementById('editeur');
+        const items = editor.getModel().items;
+        const created = items.at(-1);
+        return items.length === count + 1 && created.from === 'C'
+          && created.to === 'A'
+          && editor.getSelection()[0]?.id === created.id;
+      }, countBefore));
+    await page.click('#toolbox-hote');
+
+    // fenêtre intégrée : l'hôte sans grille n'appelle pas preventDefault
     await page.click('#fenetre-integree');
     await clickItem('m-91c2');
     await page.waitForFunction(() => Boolean(

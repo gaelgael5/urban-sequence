@@ -4,7 +4,28 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
-## 0.1.0 — non publiée
+## 0.1.1 — 2026-12-02
+
+Tracer un message au dessin (contrat : `comportements.trace`, ajout
+compatible) :
+
+- **appuyer sur un participant** (boîte ou ligne de vie) **et tirer
+  jusqu'au destinataire** : un message `->>` « message » est inséré à
+  la hauteur du relâchement, dans la branche de bloc visée, puis
+  sélectionné — l'hôte reçoit `urban-sequence-select` et peut
+  afficher sa grille. Relâché sur le participant de départ : message
+  vers lui-même ; ailleurs ou Échap : rien ne change. Disponible
+  **quelle que soit `toolbox`** (Ossie monte le composant avec
+  `toolbox="none"` et ne pouvait plus ajouter de message), jamais en
+  lecture seule ;
+- pendant le geste : flèche provisoire, ligne de vie visée en
+  évidence, repère de la place d'insertion ;
+- un appui le plus proche d'un participant démarre un tracé, depuis
+  le vide un lasso : les deux gestes ne se confondent pas ;
+- fixture `18-messages-traces.mmd` : parité des parseurs TypeScript
+  et Python vérifiée.
+
+## 0.1.0 — 2026-12-02
 
 Sélection au clic plus simple (contrat :
 `comportements.selection.clic` et `.curseur`, précisés) :

@@ -134,6 +134,12 @@ main {
   overflow: auto;
 }
 
+.aide {
+  margin: 0 12px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .options {
   margin: 0 12px 10px;
   color: var(--muted);

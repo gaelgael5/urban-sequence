@@ -1,0 +1,224 @@
+/**
+ * Tracer un message en tirant d'un participant à un autre (contrat :
+ * comportements.trace) : geste disponible quelle que soit toolbox,
+ * jamais en lecture seule ; message inséré à la hauteur du
+ * relâchement, puis sélectionné.
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import '../../src/index.ts';
+
+import exemple from '../fixtures/roundtrip/01-exemple-contrat.mmd?raw';
+
+async function until(condition, { timeout = 15000, step = 50 } = {}) {
+  const start = Date.now();
+  for (;;) {
+    const value = condition();
+    if (value) {
+      return value;
+    }
+    if (Date.now() - start > timeout) {
+      throw new Error('condition not met within ' + timeout + 'ms');
+    }
+    await new Promise((resolve) => setTimeout(resolve, step));
+  }
+}
+
+let element;
+let changes;
+let selections;
+
+beforeEach(async () => {
+  element = document.createElement('urban-sequence');
+  element.style.width = '900px';
+  element.style.height = '500px';
+  element.toolbox = 'none';
+  document.body.appendChild(element);
+  element.setSource({ mermaid: exemple });
+  await until(() => element.shadowRoot.querySelector('svg'));
+  changes = 0;
+  selections = [];
+  element.addEventListener('urban-sequence-change', () => changes++);
+  element.addEventListener('urban-sequence-select',
+    (event) => selections.push(event.detail.items.map((item) => item.id)));
+});
+
+afterEach(() => {
+  element.remove();
+});
+
+const root = () => element.shadowRoot;
+const svg = () => root().querySelector('svg');
+const zone = () => root().querySelector('.urban-sequence-diagram-zone');
+/** Abscisse écran de la ligne de vie d'un participant. */
+const lifeX = (id) => {
+  const r = root().querySelector(`g[data-item-id="${ id }"]`)
+    .getBoundingClientRect();
+  return (r.left + r.right) / 2;
+};
+const headerOf = (id) => root()
+  .querySelector(`g[data-item-id="${ id }"]`);
+const lineOf = (id) => root()
+  .querySelector(`g[data-item-id="${ id }"] .us-msg-line`)
+  .getBoundingClientRect();
+const frameOf = (id) => root()
+  .querySelector(`g[data-item-id="${ id }"] .us-block`)
+  .getBoundingClientRect();
+
+function pointer(target, type, x, y) {
+  target.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, composed: true, cancelable: true,
+    clientX: x, clientY: y, pointerId: 3, isPrimary: true, button: 0
+  }));
+}
+
+/** Tire depuis la boîte du participant `from` jusqu'au point (x, y),
+ * puis relâche ; le clic que le navigateur envoie suit. */
+function trace(from, x, y, { escape = false } = {}) {
+  const box = headerOf(from).getBoundingClientRect();
+  const startX = (box.left + box.right) / 2;
+  const startY = (box.top + box.bottom) / 2;
+  pointer(headerOf(from), 'pointerdown', startX, startY);
+  pointer(svg(), 'pointermove', startX + 20, startY + 20);
+  pointer(svg(), 'pointermove', x, y);
+  if (escape) {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  }
+  pointer(svg(), 'pointerup', x, y);
+  zone().dispatchEvent(new MouseEvent('click', {
+    bubbles: true, composed: true, cancelable: true, clientX: x, clientY: y
+  }));
+}
+
+const lastItem = () => element.getModel().items.at(-1);
+const bottomY = () => svg().getBoundingClientRect().bottom - 60;
+
+describe('tracer un message', () => {
+  it('toolbox="none" : de C vers A crée C->>A, un seul changement, puis la sélection', () => {
+    trace('C', lifeX('A'), bottomY());
+    const item = lastItem();
+    expect(item.kind).toBe('message');
+    expect(item.from).toBe('C');
+    expect(item.to).toBe('A');
+    expect(element.getSource().mermaid)
+      .toMatch(new RegExp(`%% @${ item.id }\\n\\s*C->>A: message`));
+    expect(changes).toBe(1);
+    expect(selections.at(-1)).toEqual([ item.id ]);
+    expect(element.getSelection().map((entry) => entry.id))
+      .toEqual([ item.id ]);
+  });
+
+  it('toolbox="default" : le geste fonctionne aussi', () => {
+    element.toolbox = 'default';
+    trace('A', lifeX('C'), bottomY());
+    expect(lastItem().from).toBe('A');
+    expect(lastItem().to).toBe('C');
+  });
+
+  it('relâché sur le participant de départ : message vers lui-même', () => {
+    trace('A', lifeX('A') + 4, bottomY());
+    expect(lastItem().from).toBe('A');
+    expect(lastItem().to).toBe('A');
+  });
+
+  it('relâché hors de tout participant : rien ne change', () => {
+    const before = element.getSource().mermaid;
+    trace('C', svg().getBoundingClientRect().right + 200, bottomY());
+    expect(element.getSource().mermaid).toBe(before);
+    expect(changes).toBe(0);
+  });
+
+  it('Échap pendant le geste : rien ne change', () => {
+    const before = element.getSource().mermaid;
+    trace('C', lifeX('A'), bottomY(), { escape: true });
+    expect(element.getSource().mermaid).toBe(before);
+    expect(changes).toBe(0);
+  });
+
+  it('un clic sans déplacement sélectionne le participant, sans message', () => {
+    const before = element.getSource().mermaid;
+    const box = headerOf('C').getBoundingClientRect();
+    pointer(headerOf('C'), 'pointerdown', box.left + 5, box.top + 5);
+    pointer(svg(), 'pointerup', box.left + 5, box.top + 5);
+    headerOf('C').dispatchEvent(new MouseEvent('click', {
+      bubbles: true, composed: true, cancelable: true
+    }));
+    expect(element.getSource().mermaid).toBe(before);
+    expect(element.getSelection().map((entry) => entry.id)).toEqual([ 'C' ]);
+  });
+
+  it('lecture seule : aucun geste, aucune flèche provisoire', async () => {
+    element.readonly = true;
+    await until(() => !root().querySelector('.us-editbar'));
+    const before = element.getSource().mermaid;
+    const box = headerOf('C').getBoundingClientRect();
+    pointer(headerOf('C'), 'pointerdown', box.left + 5, box.top + 5);
+    pointer(svg(), 'pointermove', lifeX('A'), bottomY());
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(root().querySelector('.us-trace')).toBeNull();
+    pointer(svg(), 'pointerup', lifeX('A'), bottomY());
+    expect(element.getSource().mermaid).toBe(before);
+  });
+
+  it('affiche la flèche provisoire pendant le geste, jamais de lasso', async () => {
+    const box = headerOf('C').getBoundingClientRect();
+    pointer(headerOf('C'), 'pointerdown', box.left + 5, box.top + 5);
+    pointer(svg(), 'pointermove', lifeX('A'), bottomY());
+    await until(() => root().querySelector('.us-trace'));
+    expect(root().querySelector('.us-lasso')).toBeNull();
+    pointer(svg(), 'pointerup', lifeX('A'), bottomY());
+    await until(() => !root().querySelector('.us-trace'));
+  });
+
+  it('relâché entre deux éléments : inséré entre eux, au niveau du diagramme', () => {
+    const y = (lineOf('m-7f3a').bottom + frameOf('b-2k9d').top) / 2;
+    trace('A', lifeX('C'), y);
+    const ids = element.getModel().items.map((item) => item.id);
+    const created = element.getSelection()[0].id;
+    expect(ids.indexOf(created)).toBe(ids.indexOf('m-7f3a') + 1);
+    expect(ids.indexOf('b-2k9d')).toBe(ids.indexOf(created) + 1);
+  });
+
+  it('relâché dans la branche « sinon » : il entre dans cette branche', () => {
+    const y = (lineOf('m-0b44').bottom + frameOf('b-2k9d').bottom) / 2;
+    trace('C', lifeX('A'), y);
+    const created = element.getSelection()[0].id;
+    const block = element.getModel().items
+      .find((item) => item.id === 'b-2k9d');
+    expect(block.branches[1].children).toEqual([ 'm-0b44', created ]);
+  });
+
+  it('relâché en haut de la première branche : avant son premier message', () => {
+    const y = frameOf('b-2k9d').top + 20;
+    trace('C', lifeX('A'), y);
+    const created = element.getSelection()[0].id;
+    const block = element.getModel().items
+      .find((item) => item.id === 'b-2k9d');
+    expect(block.branches[0].children).toEqual([ created, 'm-91c2' ]);
+  });
+
+  it('preventDefault de l’hôte : pas de fenêtre intégrée, apply fonctionne', async () => {
+    let apply;
+    element.addEventListener('urban-sequence-select', (event) => {
+      event.preventDefault();
+      apply = event.detail.apply;
+    });
+    trace('C', lifeX('A'), bottomY());
+    expect(root().querySelector('.urban-sequence-props')).toBeNull();
+    const created = element.getSelection()[0].id;
+    apply(created, { label: 'Payer' });
+    expect(element.getSource().mermaid).toContain('C->>A: Payer');
+  });
+
+  it('le Mermaid produit se relit sans perte', () => {
+    trace('C', lifeX('A'), frameOf('b-2k9d').top + 20);
+    const { mermaid } = element.getSource();
+    const other = document.createElement('urban-sequence');
+    document.body.appendChild(other);
+    other.setSource({ mermaid });
+    expect(other.getSource().mermaid).toBe(mermaid);
+    expect(other.getModel()).toEqual(element.getModel());
+    other.remove();
+  });
+});

@@ -117,7 +117,9 @@ describe('lasso', () => {
   });
 
   it('sans élément contenu : les participants dont la boîte est contenue', () => {
-    lassoAround(rectOf('C'), 3);
+    // départ hors de portée du participant : un appui près de lui
+    // tracerait un message (comportements.trace.coexistence)
+    lassoAround(rectOf('C'), 35);
     expect(selected()).toEqual([ 'C' ]);
   });
 

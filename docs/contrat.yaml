@@ -166,6 +166,10 @@ comportements:
     multiple: Ctrl/Cmd + clic ou Maj + clic pour une plage
     lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne
+  trace:
+    geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; relâché sur le participant de départ : message vers lui-même ; ailleurs ou Échap : rien ne change"
+    disponibilite: quelle que soit la valeur de toolbox, jamais en readonly
+    coexistence: un appui dont l'élément le plus proche est un participant démarre un tracé ; depuis le vide, un lasso
   deplacement:
     commandes: boutons ▲ ▼ près de l'élément sélectionné, flèches haut/bas du clavier
     blocs: au bord d'un bloc, l'élément en sort ou y entre ; une ligne de repère montre où il atterrira
