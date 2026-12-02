@@ -207,6 +207,35 @@ const COMPONENT_CSS = `
   background: var(--urban-sequence-surface, #ffffff);
   color: var(--urban-sequence-text, #13232e);
 }
+.us-move-controls {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.us-move-controls button {
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 5px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 3px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-move-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.us-move-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed var(--urban-sequence-accent, #0f5c55);
+  pointer-events: none;
+  z-index: 3;
+}
 .us-description-static {
   white-space: pre-wrap;
   border: 1px dashed var(--urban-sequence-border, #b9c7cc);
@@ -377,6 +406,36 @@ function DescriptionSection(props: {
     <div className="us-field">
       <span>Description (Markdown)</span>
       <div ref={ref} />
+    </div>
+  );
+}
+
+/** Boutons de déplacement près de l'élément sélectionné (contrat :
+ * comportements.deplacement). Le survol affiche la ligne de repère
+ * à l'endroit d'arrivée. */
+function MoveControls(props: {
+  x: number;
+  y: number;
+  canUp: boolean;
+  canDown: boolean;
+  onMove: (direction: -1 | 1) => void;
+  onHover: (direction: -1 | 1 | null) => void;
+}) {
+  const button = (direction: -1 | 1, glyph: string, label: string,
+    enabled: boolean) => (
+    <button type="button" aria-label={label} disabled={!enabled}
+      onMouseEnter={() => props.onHover(direction)}
+      onMouseLeave={() => props.onHover(null)}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onMove(direction);
+      }}>{glyph}</button>
+  );
+  return (
+    <div className="us-move-controls"
+      style={{ left: props.x, top: props.y }}>
+      {button(-1, '▲', 'Monter', props.canUp)}
+      {button(1, '▼', 'Descendre', props.canDown)}
     </div>
   );
 }
@@ -555,8 +614,14 @@ function View(props: {
   participants: Participant[];
   declared: boolean;
   textEditor: TextEditorDelegate | undefined;
+  moveControls: {
+    x: number; y: number; canUp: boolean; canDown: boolean;
+  } | null;
+  moveHint: number | null;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
+  onMove: (direction: -1 | 1) => void;
+  onMoveHover: (direction: -1 | 1 | null) => void;
   onDiagramClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onDiagramKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   onApply: (id: string, patch: UpdatePatch) => void;
@@ -595,28 +660,45 @@ function View(props: {
   if (state.kind === 'diagram') {
     return (
       <div className="urban-sequence-diagram-wrap" tabIndex={0}
-        onClick={props.onDiagramClick}
         onKeyDown={props.onDiagramKeyDown}>
         {props.sourceError !== null
           && <ErrorBanner error={props.sourceError} />}
-        <div
-          className="urban-sequence-diagram"
-          dangerouslySetInnerHTML={{ __html: state.svg }}
-        />
-        {props.propsWindow !== null && props.windowItem !== null && (
-          <PropertyWindow
-            item={props.windowItem}
-            participants={props.participants}
-            declared={props.declared}
-            readOnly={props.readOnly}
-            x={props.propsWindow.x}
-            y={props.propsWindow.y}
-            textEditor={props.textEditor}
-            onApply={props.onApply}
-            onDescription={props.onDescription}
-            onClose={props.onCloseWindow}
+        <div className="urban-sequence-diagram-zone"
+          style={{ position: 'relative' }}
+          onClick={props.onDiagramClick}>
+          <div
+            className="urban-sequence-diagram"
+            dangerouslySetInnerHTML={{ __html: state.svg }}
           />
-        )}
+          {props.moveControls !== null && (
+            <MoveControls
+              x={props.moveControls.x}
+              y={props.moveControls.y}
+              canUp={props.moveControls.canUp}
+              canDown={props.moveControls.canDown}
+              onMove={props.onMove}
+              onHover={props.onMoveHover}
+            />
+          )}
+          {props.moveHint !== null && (
+            <div className="us-move-hint"
+              style={{ top: props.moveHint }} />
+          )}
+          {props.propsWindow !== null && props.windowItem !== null && (
+            <PropertyWindow
+              item={props.windowItem}
+              participants={props.participants}
+              declared={props.declared}
+              readOnly={props.readOnly}
+              x={props.propsWindow.x}
+              y={props.propsWindow.y}
+              textEditor={props.textEditor}
+              onApply={props.onApply}
+              onDescription={props.onDescription}
+              onClose={props.onCloseWindow}
+            />
+          )}
+        </div>
       </div>
     );
   }
@@ -675,6 +757,7 @@ export class UrbanSequenceElement extends HTMLElement {
   #propsWindow: PropsWindowState | null = null;
   #lastLayout: Layout | null = null;
   #delegates: UrbanSequenceDelegates = {};
+  #moveHint: number | null = null;
 
   constructor() {
     super();
@@ -741,8 +824,17 @@ export class UrbanSequenceElement extends HTMLElement {
           && (windowItem.kind !== 'participant'
             || this.#doc.isDeclaredParticipant(windowItem.id))}
         textEditor={this.#delegates.textEditor}
+        moveControls={this.#moveControls()}
+        moveHint={this.#moveHint}
         onSourceChange={(value) => this.#onSourceChange(value)}
         onDescription={(id, value) => this.#setDescription(id, value)}
+        onMove={(direction) => this.#moveSelected(direction)}
+        onMoveHover={(direction) => {
+          this.#moveHint = direction === null
+            ? null
+            : this.#hintFor(this.#selection[0], direction);
+          this.#render();
+        }}
         onDiagramClick={(event) => this.#onDiagramClick(event)}
         onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
         onApply={(id, patch) => this.update(id, patch)}
@@ -829,6 +921,155 @@ export class UrbanSequenceElement extends HTMLElement {
           new Set(this.#selection))
       };
     this.#render();
+  }
+
+  // ---------------------------------------------------- déplacement
+
+  /** Position de la forme d'un item dans la mise en page. */
+  #shapeAnchor(id: string): { x: number; y: number } | null {
+    const layout = this.#lastLayout;
+    if (layout === null) {
+      return null;
+    }
+    const message = layout.messages.find((shape) => shape.id === id);
+    if (message !== undefined) {
+      return {
+        x: Math.min(message.fromX, message.toX),
+        y: message.y
+      };
+    }
+    const note = layout.notes.find((shape) => shape.id === id);
+    if (note !== undefined) {
+      return { x: note.x, y: note.y };
+    }
+    const block = layout.blocks.find((shape) => shape.id === id);
+    if (block !== undefined) {
+      return { x: block.x, y: block.y };
+    }
+    return null;
+  }
+
+  /** Boutons ▲ ▼ : visibles pour une sélection simple déplaçable. */
+  #moveControls(): {
+    x: number; y: number; canUp: boolean; canDown: boolean;
+  } | null {
+    if (this.#doc === null || this.readonly
+      || this.#selection.length !== 1) {
+      return null;
+    }
+    const id = this.#selection[0];
+    const anchor = this.#shapeAnchor(id);
+    if (anchor === null) {
+      return null; // participant ou introuvable
+    }
+    return {
+      x: Math.max(2, anchor.x - 30),
+      y: Math.max(2, anchor.y - 12),
+      canUp: this.#doc.planMove(id, -1) !== null,
+      canDown: this.#doc.planMove(id, 1) !== null
+    };
+  }
+
+  /** Ordonnée (dans le dessin) où l'élément atterrirait. */
+  #hintFor(id: string | undefined, direction: -1 | 1): number | null {
+    if (id === undefined || this.#doc === null
+      || this.#lastLayout === null) {
+      return null;
+    }
+    const plan = this.#doc.planMove(id, direction);
+    if (plan === null) {
+      return null;
+    }
+    const layout = this.#lastLayout;
+    if (plan.kind === 'swap') {
+      return this.#shapeAnchor(plan.refId)?.y ?? null;
+    }
+    const block = layout.blocks.find((shape) => shape.id === plan.refId);
+    if (block === undefined) {
+      return null;
+    }
+    if (plan.kind === 'exit') {
+      return direction === -1 ? block.y - 3 : block.y + block.h + 3;
+    }
+    if (plan.kind === 'enter') {
+      return direction === -1 ? block.y + block.h - 6 : block.y + 24;
+    }
+    // branch : fin de la branche cible en montant, début en
+    // descendant — les séparateurs encadrent les branches
+    const target = plan.branchIndex as number;
+    if (direction === -1) {
+      const separator = block.separators[target];
+      return separator !== undefined
+        ? separator.y - 4
+        : block.y + block.h - 6;
+    }
+    const separator = block.separators[target - 1];
+    return separator !== undefined
+      ? separator.y + 20
+      : block.y + 24;
+  }
+
+  /** Déplace la sélection simple (boutons et flèches clavier). */
+  #moveSelected(direction: -1 | 1): void {
+    if (this.#selection.length !== 1) {
+      return;
+    }
+    this.#moveHint = null;
+    if (direction === -1) {
+      this.moveUp(this.#selection[0]);
+    } else {
+      this.moveDown(this.#selection[0]);
+    }
+  }
+
+  #moveItem(id: string, direction: -1 | 1): void {
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY',
+        'déplacement demandé alors que readonly',
+        { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    if (this.#doc === null) {
+      const error = new UrbanSequenceError(
+        'UNKNOWN_ID',
+        `aucun diagramme chargé : « ${ id } » est inconnu`,
+        { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    try {
+      if (direction === -1) {
+        this.#doc.moveUp(id);
+      } else {
+        this.#doc.moveDown(id);
+      }
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code,
+          message: error.message,
+          id: error.id
+        });
+      }
+      throw error;
+    }
+    // l'élément reste sélectionné ; la numérotation suit le modèle
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#refreshDiagram();
+    this.#emitChange();
+  }
+
+  /** Monte l'élément d'un cran (contrat : moveUp). */
+  moveUp(id: string): void {
+    this.#moveItem(id, -1);
+  }
+
+  /** Descend l'élément d'un cran (contrat : moveDown). */
+  moveDown(id: string): void {
+    this.#moveItem(id, 1);
   }
 
   // ------------------------------------------------------ sélection
@@ -925,6 +1166,16 @@ export class UrbanSequenceElement extends HTMLElement {
       event.preventDefault();
       this.#anchor = null;
       this.#applySelection([], { emit: true });
+      return;
+    }
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown')
+      && this.#selection.length === 1 && !this.readonly
+      && this.#doc !== null) {
+      const direction = event.key === 'ArrowUp' ? -1 as const : 1 as const;
+      if (this.#doc.planMove(this.#selection[0], direction) !== null) {
+        event.preventDefault();
+        this.#moveSelected(direction);
+      }
     }
   }
 

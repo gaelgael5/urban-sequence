@@ -46,6 +46,13 @@ const ARROW_KIND: Record<ArrowToken, ArrowKind> = {
   '--)': 'dotted-async'
 };
 
+/** Position d'un nœud dans le CST (conteneur + parent de bloc). */
+interface CstLocation {
+  container: CstNode[];
+  index: number;
+  parent: { block: BlockNode; branchIndex: number } | null;
+}
+
 export interface OrphanWarning {
   code: 'ORPHAN_ITEM';
   id: string;
@@ -627,5 +634,157 @@ export class SequenceDocument {
     if (changed) {
       this.#modified = true;
     }
+  }
+
+  // ----------------------------------------------------- déplacement
+
+  /** Un nœud compte dans l'ordre de parcours s'il est modélisé. */
+  static #isMovable(node: CstNode): node is
+  MessageNode | NoteNode | BlockNode {
+    return node.kind === 'message' || node.kind === 'note'
+      || node.kind === 'block';
+  }
+
+  /** Localise le conteneur CST d'un item et sa position. */
+  #locate(id: string): CstLocation | null {
+    const search = (
+      nodes: CstNode[],
+      parent: { block: BlockNode; branchIndex: number } | null
+    ): CstLocation | null => {
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        if (SequenceDocument.#isMovable(node)
+          && node.idTag.id === id) {
+          return { container: nodes, index: i, parent };
+        }
+        if (node.kind === 'block') {
+          for (let b = 0; b < node.branches.length; b++) {
+            const found = search(node.branches[b].children,
+              { block: node, branchIndex: b });
+            if (found !== null) {
+              return found;
+            }
+          }
+        }
+      }
+      return null;
+    };
+    return search(this.#nodes, null);
+  }
+
+  /**
+   * Décrit le déplacement d'un cran (sans l'exécuter) :
+   * - échange avec le voisin modélisé du même conteneur ;
+   * - voisin bloc : on y ENTRE (fin de la dernière branche en
+   *   montant, début de la première en descendant) ;
+   * - début/fin de branche : passage à la branche voisine, ou
+   *   SORTIE du bloc (juste au-dessus / au-dessous) ;
+   * - bord du diagramme : null (INVALID_MOVE).
+   */
+  planMove(id: string, direction: -1 | 1): {
+    kind: 'swap' | 'enter' | 'branch' | 'exit';
+    refId: string;
+    branchIndex?: number;
+  } | null {
+    const location = this.#locate(id);
+    if (location === null) {
+      return null;
+    }
+    const { container, index, parent } = location;
+    for (let j = index + direction;
+      j >= 0 && j < container.length; j += direction) {
+      const sibling = container[j];
+      if (!SequenceDocument.#isMovable(sibling)) {
+        continue;
+      }
+      if (sibling.kind === 'block') {
+        const branchIndex = direction === -1
+          ? sibling.branches.length - 1
+          : 0;
+        return { kind: 'enter', refId: sibling.idTag.id, branchIndex };
+      }
+      return { kind: 'swap', refId: sibling.idTag.id };
+    }
+    if (parent === null) {
+      return null;
+    }
+    const target = parent.branchIndex + direction;
+    if (target >= 0 && target < parent.block.branches.length) {
+      return {
+        kind: 'branch',
+        refId: parent.block.idTag.id,
+        branchIndex: target
+      };
+    }
+    return { kind: 'exit', refId: parent.block.idTag.id };
+  }
+
+  #move(id: string, direction: -1 | 1): void {
+    const ids = this.#modelIds();
+    if (!ids.has(id)) {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
+    }
+    const location = this.#locate(id);
+    if (location === null) {
+      // participant ou élément non déplaçable
+      throw new UrbanSequenceError(
+        'INVALID_MOVE',
+        `« ${ id } » ne se déplace pas (participant ?)`,
+        { id });
+    }
+    const plan = this.planMove(id, direction);
+    if (plan === null) {
+      throw new UrbanSequenceError(
+        'INVALID_MOVE',
+        direction === -1
+          ? 'déjà premier élément'
+          : 'déjà dernier élément',
+        { id });
+    }
+    const node = location.container[location.index] as
+      MessageNode | NoteNode | BlockNode;
+
+    if (plan.kind === 'swap') {
+      const other = this.#locate(plan.refId) as CstLocation;
+      location.container[location.index] =
+        other.container[other.index];
+      other.container[other.index] = node;
+    } else if (plan.kind === 'enter') {
+      const block = this.#index.get(plan.refId) as BlockNode;
+      location.container.splice(location.index, 1);
+      const branch = block.branches[plan.branchIndex as number];
+      if (direction === -1) {
+        branch.children.push(node);
+      } else {
+        branch.children.unshift(node);
+      }
+    } else if (plan.kind === 'branch') {
+      const block = this.#index.get(plan.refId) as BlockNode;
+      location.container.splice(location.index, 1);
+      const branch = block.branches[plan.branchIndex as number];
+      if (direction === -1) {
+        branch.children.push(node);
+      } else {
+        branch.children.unshift(node);
+      }
+    } else {
+      // sortie du bloc parent : juste au-dessus ou au-dessous
+      const blockLocation = this.#locate(plan.refId) as CstLocation;
+      location.container.splice(location.index, 1);
+      blockLocation.container.splice(
+        blockLocation.index + (direction === -1 ? 0 : 1), 0, node);
+    }
+    this.#modified = true;
+  }
+
+  /** Monte l'élément d'un cran (contrat : moveUp). */
+  moveUp(id: string): void {
+    this.#move(id, -1);
+  }
+
+  /** Descend l'élément d'un cran (contrat : moveDown). */
+  moveDown(id: string): void {
+    this.#move(id, 1);
   }
 }

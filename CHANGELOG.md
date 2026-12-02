@@ -6,6 +6,26 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Monter / descendre un élément (epic « Édition au dessin ») :
+
+- **`moveUp(id)` / `moveDown(id)`** : échange avec le voisin du même
+  niveau ; au bord d'un bloc, l'élément **en sort** (juste au-dessus
+  / au-dessous) ou **y entre** (fin de la dernière branche en
+  montant, début de la première en descendant) ; passage d'une
+  branche à l'autre (`else` / `and` / `option`) dans le même bloc.
+  Un bloc entier se déplace aussi. Aux bords du diagramme :
+  `INVALID_MOVE`. Le commentaire `%% @id` suit l'élément ; la
+  numérotation `autonumber` est recalculée ; une suite de
+  déplacements puis leurs inverses rend le Mermaid de départ (sur un
+  texte aux identifiants écrits).
+- **Boutons ▲ ▼** près de l'élément sélectionné (grisés aux bords),
+  **flèches haut / bas** du clavier ; au survol d'un bouton, une
+  **ligne de repère** montre où l'élément atterrira. L'élément reste
+  sélectionné après le déplacement. En `readonly` : refus
+  (`READONLY`), boutons masqués.
+- Les lignes déplacées gardent leur texte exact (l'indentation
+  d'origine suit l'élément — sans incidence Mermaid).
+
 Description Markdown par le délégué textEditor (epic « Édition au
 dessin ») :
 
