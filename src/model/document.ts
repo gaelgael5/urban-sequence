@@ -13,6 +13,7 @@
 
 import type {
   ArrowKind,
+  Autonumber,
   Block,
   ExtendEntry,
   Item,
@@ -28,6 +29,7 @@ import { cloneExtend } from './extend.ts';
 import { generateId } from './ids.ts';
 import type {
   ArrowToken,
+  AutonumberNode,
   BlockNode,
   CstNode,
   IdTag,
@@ -636,6 +638,69 @@ export class SequenceDocument {
     if (changed) {
       this.#modified = true;
     }
+  }
+
+  /** Active, règle ou retire la numérotation automatique (contrat :
+   * setAutonumber) — écrit « autonumber [start [step]] » dans le
+   * Mermaid ; l'activer puis la retirer rend le texte de départ. */
+  setAutonumber(value: Autonumber): void {
+    if (typeof value === 'object' && value !== null) {
+      if (!Number.isInteger(value.start)
+        || !Number.isInteger(value.step) || value.step < 1) {
+        throw new TypeError(
+          'setAutonumber : start entier et step entier ≥ 1 attendus');
+      }
+    } else if (value !== true && value !== false) {
+      throw new TypeError(
+        'setAutonumber : false, true ou { start, step }');
+    }
+    const indices: number[] = [];
+    this.#nodes.forEach((node, index) => {
+      if (node.kind === 'autonumber') {
+        indices.push(index);
+      }
+    });
+    if (value === false) {
+      for (const index of indices.reverse()) {
+        this.#nodes.splice(index, 1);
+      }
+    } else {
+      const indent = this.#bodyIndent();
+      const raw = value === true
+        ? `${ indent }autonumber`
+        : value.step === 1
+          ? `${ indent }autonumber ${ value.start }`
+          : `${ indent }autonumber ${ value.start } ${ value.step }`;
+      const nodeValue = value === true
+        ? true as const
+        : { start: value.start, step: value.step };
+      if (indices.length > 0) {
+        const node = this.#nodes[indices[0]] as AutonumberNode;
+        node.raw = raw;
+        node.value = nodeValue;
+        for (const index of indices.slice(1).reverse()) {
+          this.#nodes.splice(index, 1);
+        }
+      } else {
+        let headerIndex = 0;
+        for (let i = 0; i < this.#nodes.length; i++) {
+          const node = this.#nodes[i];
+          if (node.kind === 'raw'
+            && /^\s*sequenceDiagram\s*$/.test(node.raw)) {
+            headerIndex = i;
+            break;
+          }
+        }
+        this.#nodes.splice(headerIndex + 1, 0,
+          { kind: 'autonumber', raw, value: nodeValue });
+      }
+    }
+    this.#autonumber = value === false
+      ? false
+      : (value === true
+        ? true
+        : { start: value.start, step: value.step });
+    this.#modified = true;
   }
 
   // ----------------------------------------------------- déplacement

@@ -6,6 +6,21 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Numérotation automatique et lecture seule (epic « Édition au
+dessin ») :
+
+- **`setAutonumber(false | true | { start, step })`** : écrit
+  `autonumber` / `autonumber 10 5` dans le Mermaid (la ligne
+  existante est remplacée à sa place) ; activer puis désactiver
+  rend le texte de départ ; `step` nul ou négatif refusé. Les
+  numéros sont dessinés sur les flèches et exposés en lecture seule
+  (`number`). Interrupteur « N° auto » dans la boîte à outils.
+- **Lecture seule** (bilan) : la sélection et son événement restent
+  possibles ; aucune commande d'édition n'est visible (boîte à
+  outils, boutons ▲ ▼, barre Encadrer, actions de bloc) ; la fenêtre
+  de propriétés s'affiche en lecture ; toute modification refuse
+  avec `READONLY`.
+
 Ajouter et supprimer des éléments, boîte à outils (epic « Édition au
 dessin ») :
 

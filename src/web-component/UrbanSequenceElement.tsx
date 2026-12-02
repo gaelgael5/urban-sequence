@@ -522,8 +522,9 @@ function DescriptionSection(props: {
  * méthodes insert* / wrap. */
 function Toolbox(props: {
   canWrapSelection: boolean;
+  autonumberOn: boolean;
   onAction: (action: 'participant' | 'actor' | 'message'
-    | 'reply' | 'note' | 'block') => void;
+    | 'reply' | 'note' | 'block' | 'autonumber') => void;
 }) {
   const button = (
     action: Parameters<typeof props.onAction>[0],
@@ -544,6 +545,8 @@ function Toolbox(props: {
       {button('reply', 'Réponse')}
       {button('note', 'Note')}
       {button('block', 'Bloc (sélection)', props.canWrapSelection)}
+      {button('autonumber',
+        `N° auto : ${ props.autonumberOn ? 'oui' : 'non' }`)}
     </div>
   );
 }
@@ -825,7 +828,10 @@ function View(props: {
   } | null;
   moveHint: number | null;
   wrapBar: { count: number; canWrap: boolean } | null;
-  toolbox: { canWrapSelection: boolean } | null;
+  toolbox: {
+    canWrapSelection: boolean;
+    autonumberOn: boolean;
+  } | null;
   insertHint: string | null;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
@@ -833,7 +839,7 @@ function View(props: {
   onMoveHover: (direction: -1 | 1 | null) => void;
   onWrap: (type: string, label: string) => void;
   onToolbox: (action: 'participant' | 'actor' | 'message'
-    | 'reply' | 'note' | 'block') => void;
+    | 'reply' | 'note' | 'block' | 'autonumber') => void;
   onUnwrap: (blockId: string) => void;
   onAddBranch: (blockId: string) => void;
   onRemoveBranch: (blockId: string, branchIndex: number) => void;
@@ -909,6 +915,7 @@ function View(props: {
           {props.toolbox !== null && (
             <Toolbox
               canWrapSelection={props.toolbox.canWrapSelection}
+              autonumberOn={props.toolbox.autonumberOn}
               onAction={props.onToolbox}
             />
           )}
@@ -1068,8 +1075,11 @@ export class UrbanSequenceElement extends HTMLElement {
         wrapBar={this.#wrapBar()}
         toolbox={this.#doc !== null && !this.readonly
           && this.toolbox === 'default'
-          ? { canWrapSelection: this.#selection.length > 0
-              && this.#doc.canWrap(this.#selection) }
+          ? {
+            canWrapSelection: this.#selection.length > 0
+              && this.#doc.canWrap(this.#selection),
+            autonumberOn: this.getModel().autonumber !== false
+          }
           : null}
         insertHint={this.#pendingInsert === null
           ? null
@@ -1330,6 +1340,15 @@ export class UrbanSequenceElement extends HTMLElement {
 
   // ------------------------------------------- insertion / suppression
 
+  /** Active, règle ou retire la numérotation automatique (contrat :
+   * setAutonumber) : false | true | { start, step }. */
+  setAutonumber(value: false | true | { start: number; step: number }):
+  void {
+    const doc = this.#guardWrite();
+    doc.setAutonumber(value);
+    this.#afterStructuralChange();
+  }
+
   /** Insère une déclaration de participant (contrat). */
   insertParticipant(options: {
     id: string;
@@ -1444,8 +1463,12 @@ export class UrbanSequenceElement extends HTMLElement {
   }
 
   #toolboxAction(action: 'participant' | 'actor' | 'message'
-    | 'reply' | 'note' | 'block'): void {
+    | 'reply' | 'note' | 'block' | 'autonumber'): void {
     if (this.#doc === null || this.readonly) {
+      return;
+    }
+    if (action === 'autonumber') {
+      this.setAutonumber(this.getModel().autonumber === false);
       return;
     }
     if (action === 'participant' || action === 'actor') {
