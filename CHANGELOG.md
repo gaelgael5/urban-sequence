@@ -6,6 +6,24 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Vue source (epic « Socle ») :
+
+- **Propriété `view`** (`diagram` | `source`, reflétée sur
+  l'attribut) : en `source`, le texte Mermaid s'édite dans une zone
+  à police fixe (`--urban-sequence-font-family-mono`). Chaque
+  modification valide est appliquée (débouncée) et émet
+  `urban-sequence-change` ; le dessin se met à jour.
+- Aller-retour dessin → texte → dessin sans modification :
+  `getSource()` inchangé (pas de rechargement si le texte est
+  identique).
+- Texte invalide : `PARSE_ERROR` avec la ligne, la saisie reste dans
+  la zone, le dernier dessin valide reste affiché avec un bandeau
+  d'erreur — aucune perte.
+- Un `%% @id` supprimé à la main est régénéré ; l'entrée d'annexe
+  correspondante devient orpheline (`ORPHAN_ITEM`, émis une seule
+  fois par entrée). En `readonly`, la zone n'est pas modifiable.
+- Démonstration : boutons Vue « Dessin / Texte ».
+
 Rendu SVG maison (epic « Socle ») :
 
 - **Dessin à partir du modèle**, sans Mermaid.js : participants

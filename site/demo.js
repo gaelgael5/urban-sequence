@@ -62,6 +62,16 @@ export async function wire(mod, { fixturesBase }) {
     }
   });
 
+  // Vue dessin / texte (propriété view du contrat).
+  for (const button of document.querySelectorAll('[data-view]')) {
+    button.addEventListener('click', () => {
+      editor.view = button.dataset.view;
+      for (const other of document.querySelectorAll('[data-view]')) {
+        other.classList.toggle('actif', other === button);
+      }
+    });
+  }
+
   // Thème par variables CSS --urban-sequence-* posées sur l'élément.
   const THEMES = {
     defaut: {},

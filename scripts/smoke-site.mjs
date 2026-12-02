@@ -113,6 +113,20 @@ server.listen(0, async () => {
           && getComputedStyle(chip).fill === 'rgb(15, 92, 85)';
       }));
 
+    // vue source : bascule dessin / texte
+    await page.click('[data-view="source"]');
+    await page.waitForFunction(() => {
+      const area = document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('textarea');
+      return Boolean(area) && area.value.includes('sequenceDiagram');
+    });
+    check('la vue source montre le texte Mermaid éditable', true);
+    await page.click('[data-view="diagram"]');
+    await page.waitForFunction(() => Boolean(
+      document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('svg')));
+    check('le retour au dessin redessine', true);
+
     check('aucune erreur JavaScript sur la page', pageErrors.length === 0);
     if (pageErrors.length > 0) {
       console.log('   erreurs :', pageErrors.slice(0, 3).join(' // '));
