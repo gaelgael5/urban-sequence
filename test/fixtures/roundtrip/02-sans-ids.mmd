@@ -1,0 +1,10 @@
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant A as API
+  C->>A: Créer la commande
+  alt stock disponible
+    A-->>C: 201 Created
+  else rupture
+    A-->>C: 409 Conflict
+  end

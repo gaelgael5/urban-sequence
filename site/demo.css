@@ -1,0 +1,113 @@
+/* Page de démonstration urban-sequence — styles de l'hôte.
+ * Volontairement indépendants du composant : la page a son propre
+ * univers visuel, le composant vit dans son Shadow DOM. */
+
+:root {
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bg: #f1f5f7;
+  --panel: #ffffff;
+  --border: #d3dde3;
+  --text: #0d1c26;
+  --muted: #4f626e;
+  --primary: #0f5c55;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 14px/1.5 var(--font-ui);
+  color: var(--text);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+header {
+  padding: 10px 14px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+header h1 { font-size: 16px; margin: 0; }
+
+header .note { margin: 4px 0 0; color: var(--muted); }
+header .note code { font-family: var(--mono); }
+
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+  padding: 12px 14px;
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; }
+}
+
+.cadre {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.cadre .titre {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.cadre urban-sequence {
+  display: block;
+  min-height: 360px;
+  margin: 12px;
+}
+
+.colonne,
+.sources {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.actions {
+  padding: 0 12px 12px;
+}
+
+.actions button {
+  font: inherit;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--primary);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.messages {
+  padding: 0 12px 10px;
+  color: #7a1f1f;
+  font-size: 13px;
+}
+
+.messages:empty {
+  display: none;
+}
+
+.cadre pre {
+  margin: 0;
+  padding: 12px;
+  font: 12.5px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  max-height: 420px;
+  overflow: auto;
+}

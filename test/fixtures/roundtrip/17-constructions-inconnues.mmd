@@ -1,0 +1,8 @@
+sequenceDiagram
+  participant A as Alice
+  participant J as John
+  A<<->>J: bidirectionnel, conservé tel quel
+  links A: {"Tableau de bord": "https://exemple.invalid/dash"}
+  properties J: {"class": "externe"}
+  A->>J: message normal
+  J-)A: fin

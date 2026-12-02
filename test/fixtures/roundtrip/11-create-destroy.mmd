@@ -1,0 +1,8 @@
+sequenceDiagram
+  participant A
+  participant B
+  A->>B: créer le travailleur
+  create participant W
+  B->>W: démarre
+  destroy W
+  W-->>B: terminé

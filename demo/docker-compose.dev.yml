@@ -1,0 +1,14 @@
+# Compose de DEV de la démonstration urban-sequence (une seule stack
+# applicative, pas de base de données ni de services annexes).
+# Isolation sur VM partagée : COMPOSE_PROJECT_NAME et
+# URBAN_SEQUENCE_DEV_PORT viennent du .env, jamais en dur.
+
+services:
+  demo:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${URBAN_SEQUENCE_DEV_PORT:-8322}:8000"

@@ -1,0 +1,21 @@
+sequenceDiagram
+  participant C
+  participant S
+  loop chaque minute
+    C->>S: ping
+    alt vivant
+      S-->>C: pong
+    else mort
+      S--xC: timeout
+      opt journaliser
+        C->>C: trace
+      end
+    end
+  end
+  par en parallèle
+    C->>S: a
+  and aussi
+    C->>S: b
+  and encore
+    C->>S: c
+  end

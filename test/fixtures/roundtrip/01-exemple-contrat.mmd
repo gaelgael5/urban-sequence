@@ -1,0 +1,14 @@
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant A as API
+  %% @m-7f3a
+  C->>A: Créer la commande
+  %% @b-2k9d
+  alt stock disponible
+    %% @m-91c2
+    A-->>C: 201 Created
+  else rupture
+    %% @m-0b44
+    A-->>C: 409 Conflict
+  end

@@ -1,0 +1,9 @@
+/* Feuille du composant <urban-sequence>, chargée à côté du module
+ * (contrat, section livraison). Le détail des styles vit dans le
+ * Shadow DOM de l'élément : cette feuille ne pose que l'encombrement
+ * par défaut de l'élément dans la page hôte. */
+
+urban-sequence {
+  display: block;
+  min-height: 120px;
+}

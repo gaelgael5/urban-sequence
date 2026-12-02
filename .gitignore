@@ -169,8 +169,8 @@ conda-meta/
 # Rope project settings
 .ropeproject
 
-# mkdocs/Zensical documentation
-/site
+# mkdocs/Zensical documentation — règle du gabarit Python retirée :
+# site/ est ici le site de démonstration, versionné (pas de MkDocs)
 
 # mypy
 .mypy_cache/
@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- urban-sequence ---
+# Node
+node_modules/
+dist-site/
+*.local
+__screenshots__/
+# artefacts assemblés dans le paquet Python
+python/urban_sequence/static/
+python/dist/
+# instance de dev/test
+demo/.env

@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [ '**' ]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browser
+        run: npx playwright install chromium --with-deps
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Test
+        run: npm test
+
+      - name: Smoke-test the published package on a blank page
+        run: node scripts/smoke-package.mjs dist
+
+      - name: Build the demonstration site
+        run: npx vite build --config site/vite.config.js
+
+      - name: Smoke-test the demonstration site
+        run: node scripts/smoke-site.mjs dist-site
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Assemble the Python package
+        run: node scripts/build-python-package.mjs
+
+      - name: Build the wheel
+        run: |
+          python -m pip install --quiet build
+          python -m build --wheel python/
+
+      - name: Install the wheel and test mount()
+        run: |
+          python -m venv /tmp/wheel-venv
+          /tmp/wheel-venv/bin/pip install --quiet python/dist/*.whl fastapi httpx pytest
+          /tmp/wheel-venv/bin/python -m pytest python/tests -q

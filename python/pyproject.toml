@@ -1,0 +1,29 @@
+[build-system]
+requires = [ "hatchling" ]
+build-backend = "hatchling.build"
+
+[project]
+name = "urban-sequence"
+dynamic = [ "version" ]
+description = "Sequence diagram editor web component (<urban-sequence>), served from FastAPI / Starlette"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [ { name = "urban-sequence contributors" } ]
+keywords = [ "sequence-diagram", "mermaid", "editor", "web-component", "fastapi", "starlette" ]
+dependencies = [
+  "starlette>=0.37"
+]
+
+[project.urls]
+Repository = "https://github.com/gaelgael5/urban-sequence"
+
+[tool.hatch.version]
+path = "urban_sequence/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = [ "urban_sequence" ]
+artifacts = [ "urban_sequence/static/**" ]
+
+[tool.hatch.build.targets.sdist]
+include = [ "urban_sequence/**", "README.md" ]
