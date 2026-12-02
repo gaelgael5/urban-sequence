@@ -23,7 +23,7 @@ livraison:
   paquet_python:
     nom: urban-sequence
     api: urban_sequence.mount(app, path="/api/sequence")   # sert les trois artefacts depuis FastAPI / Starlette
-    portee: sert les fichiers uniquement — pas de parseur Python en v1 (ajouté plus tard si Ossie en a besoin)
+    portee: sert les fichiers, et LIT — urban_sequence.parse(mermaid, extend=None) → le modèle (section modele), lecture seule, erreurs PARSE_ERROR / NOT_SEQUENCE ; pas de réécriture Python en v1
   demo: site statique GitHub Pages + demo/docker-compose.dev.yml pour dev-deploy.sh
 
 # ---------------------------------------------------------------------------
@@ -151,6 +151,7 @@ codes_erreur:
   SELECTION_NOT_CONTIGUOUS: wrap sur une sélection non continue
   INVALID_MOVE: déplacement impossible (premier ou dernier élément)
   ORPHAN_ITEM: avertissement — entrée d'annexe sans item correspondant
+  DUPLICATE_ID: avertissement — identifiant en double dans le texte (id et line renseignés), le second est régénéré
   READONLY: modification demandée alors que readonly
   PLANTUML_PARSE_ERROR: PlantUML illisible (line renseignée)
   PLANTUML_UNSUPPORTED: avertissement — construction PlantUML ignorée lors d'un import
@@ -194,7 +195,7 @@ import_export:
 # Hors périmètre v1
 # ---------------------------------------------------------------------------
 hors_perimetre:
-  - parseur Python
+  - réécriture Mermaid en Python (urban_sequence.parse est en lecture seule)
   - liens vers les objets de la cartographie et les contrats (se feront via des clés de l'annexe)
   - activations (activate / deactivate) et create / destroy : lues et conservées, non éditables au dessin
   - glisser-déposer libre des éléments

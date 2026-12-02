@@ -1,0 +1,7 @@
+@startuml
+participant "I have a really long name" as L
+actor Bob
+L -> Bob : Hello
+Bob --> L : Hi there
+"Someone new" -> Bob : surprise
+@enduml

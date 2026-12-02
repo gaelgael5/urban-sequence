@@ -11,9 +11,9 @@ qu'`urban-archimate`, `urban-bpmn` et `urban-dmn`.
 **PyPI** : https://pypi.org/project/urban-sequence/
 (`pip install urban-sequence`)
 
-> État : **squelette** — l'élément s'affiche avec un texte d'attente ;
-> le parseur Mermaid et le rendu SVG maison arrivent avec les tickets
-> suivants de l'epic « Socle ».
+> État : epic « Socle » en cours — parseur Mermaid, réécriture sans
+> perte et **rendu SVG maison** en place ; vue source, démo FastAPI
+> déployée et éditions au dessin dans les tickets suivants.
 
 ## Les choix qui structurent le dépôt
 
@@ -58,6 +58,54 @@ d'erreur, formats stockés, délégués) est **figée** dans
 [`docs/contrat.yaml`](docs/contrat.yaml), avec sa politique semver ;
 ce qui n'y figure pas est interne. Les libellés et messages d'erreur
 ne font pas partie du contrat : un hôte s'appuie sur les codes.
+
+## Import PlantUML — correspondances
+
+`importPlantUml(text)` (et la fonction pure `fromPlantUml`)
+convertissent un **diagramme de séquence** PlantUML, hors ligne.
+Aucune perte silencieuse : chaque construction non convertie produit
+un avertissement `PLANTUML_UNSUPPORTED` (ligne, motif). Choix
+documentés :
+
+| PlantUML | Mermaid |
+|---|---|
+| `->` / `-->` | `->>` / `-->>` |
+| `->>` / `-->>` (flèche fine) | `-)` / `--)` (asynchrone) |
+| `-x` / `--x` | `-x` / `--x` |
+| `<-`, `<--`, `x-`… (inversées) | participants échangés |
+| `boundary`, `control`, `entity`, `database`, `collections`, `queue` | `participant` + avertissement |
+| `par` … `else` | `par` … `and` |
+| `group [libellé]` | `critical libellé` (le libellé est conservé — `rect` n'en affiche pas) |
+| `note … end note` (multiligne) | une ligne, jointe par `<br/>` |
+| `' commentaire` | `%% commentaire` |
+| `autonumber [début [pas]]`, `title …` | identiques |
+
+Non converti (avertissement) : `activate` / `deactivate`,
+séparateurs `== … ==`, délais `...`, `|||`, `ref over`, `box`,
+`skinparam`, préprocesseur `!…`, couleurs, `create` / `destroy`,
+`header` / `footer` / `legend`.
+
+## Thème
+
+Le dessin se règle par variables CSS posées sur l'élément (elles
+héritent dans le shadow tree), comme pour `urban-dmn` :
+
+```css
+urban-sequence {
+  --urban-sequence-font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  --urban-sequence-accent: #0f5c55;      /* numéros, étiquettes de blocs */
+  --urban-sequence-text: #13232e;
+  --urban-sequence-muted: #64727b;
+  --urban-sequence-surface: #ffffff;
+  --urban-sequence-border: #b9c7cc;
+  --urban-sequence-note-background: #fdf6d8;
+  --urban-sequence-note-border: #d6c47e;
+}
+```
+
+Sans variable, l'apparence par défaut — sobre, cohérente avec
+`urban-dmn`. `getDiagramSvg()` rend un SVG autonome avec le thème
+résolu.
 
 ## Développement
 

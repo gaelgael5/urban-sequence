@@ -81,14 +81,46 @@ main {
   padding: 0 12px 12px;
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.actions .sep {
+  margin-left: 12px;
+  color: var(--muted);
+}
+
+.actions .sep:first-child {
+  margin-left: 0;
+}
+
+.actions .bouton {
+  font: inherit;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
 .actions button {
   font: inherit;
   padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.actions button#renommer,
+.actions button.actif {
   background: var(--primary);
   color: #ffffff;
-  cursor: pointer;
 }
 
 .messages {
@@ -99,6 +131,65 @@ main {
 
 .messages:empty {
   display: none;
+}
+
+.case {
+  display: block;
+  padding: 0 12px 10px;
+  color: var(--muted);
+}
+
+.fiche {
+  margin: 0 12px 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+}
+
+.fiche textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: 12px/1.5 var(--mono);
+  margin: 6px 0;
+}
+
+.fiche .messages {
+  padding: 4px 0 0;
+}
+
+.fiche pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 6px 0;
+  padding: 0;
+}
+
+.delegue-editeur {
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.delegue-editeur textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.delegue-editeur small {
+  color: var(--muted);
+}
+
+.fiche button {
+  font: inherit;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: pointer;
 }
 
 .cadre pre {

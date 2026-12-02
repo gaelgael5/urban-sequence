@@ -56,8 +56,11 @@ jobs:
           python -m pip install --quiet build
           python -m build --wheel python/
 
-      - name: Install the wheel and test mount()
+      - name: Dump the TypeScript models for the parity test
+        run: node --experimental-strip-types scripts/dump-ts-models.mjs /tmp/ts-models
+
+      - name: Install the wheel and test mount() and parse()
         run: |
           python -m venv /tmp/wheel-venv
           /tmp/wheel-venv/bin/pip install --quiet python/dist/*.whl fastapi httpx pytest
-          /tmp/wheel-venv/bin/python -m pytest python/tests -q
+          URBAN_SEQUENCE_TS_MODELS=/tmp/ts-models /tmp/wheel-venv/bin/python -m pytest python/tests -q

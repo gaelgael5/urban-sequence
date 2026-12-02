@@ -70,6 +70,8 @@ export interface MessageNode {
   to: string;
   label: string;
   dirty: boolean;
+  /** true : champs structurels modifiés — réécrire toute la ligne. */
+  full?: boolean;
 }
 
 export interface NoteNode {
@@ -82,6 +84,8 @@ export interface NoteNode {
   participants: string[];
   text: string;
   dirty: boolean;
+  /** true : position/participants modifiés — réécrire toute la ligne. */
+  full?: boolean;
 }
 
 /** Une branche de bloc : sa ligne d'en-tête et ses enfants. */
@@ -141,15 +145,17 @@ const BOX_RE = /^\s*box(\s|$)/i;
 const AUTONUMBER_RE = /^(\s*)autonumber(?:\s+(\d+)(?:\s+(\d+))?)?\s*$/;
 const PARTICIPANT_RE =
   /^(\s*)(participant|actor)\s+(.+?)(?:\s+as\s+(.+?))?\s*$/;
+// [^\r]* : en JS « . » ne matche pas \r — un fichier CRLF doit
+// classer ses messages et notes comme un fichier LF (libellé sans \r)
 const NOTE_RE =
-  /^((\s*)[Nn]ote\s+(left of|right of|over)\s+(.+?))\s*:\s?(.*)$/i;
+  /^((\s*)[Nn]ote\s+(left of|right of|over)\s+(.+?))\s*:\s?([^\r]*)\r?$/i;
 const BLOCK_OPEN_RE =
   /^(\s*)(alt|opt|loop|par|critical|break|rect)(?:\s+(.*?))?\s*$/;
 const BRANCH_RE = /^(\s*)(else|and|option)(?:\s+(.*?))?\s*$/;
 // la partie gauche (groupe 1) s'arrête avant le premier « : » qui
 // suit la cible — l'ordre des flèches va du plus long au plus court
 const MESSAGE_RE =
-  /^((\s*)(.+?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+-]?)\s*(.+?))\s*:\s?(.*)$/;
+  /^((\s*)(.+?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+-]?)\s*(.+?))\s*:\s?([^\r]*)\r?$/;
 
 /** Bloc parent exigé par chaque mot-clé de branche. */
 const BRANCH_PARENT: Record<BranchKeyword, BlockKeyword> = {
@@ -233,14 +239,19 @@ export function parseSequence(text: string): ParseResult {
     }
   };
 
-  const takeIdTag = (kind: IdKind): IdTag => {
+  const takeIdTag = (kind: IdKind, line: number, raw: string): IdTag => {
+    const seed = `${ line }:${ raw.trim() }`;
     if (pendingId === null) {
-      return { raw: null, id: generateId(kind, seenIds), regenerated: false };
+      return {
+        raw: null,
+        id: generateId(kind, seenIds, seed),
+        regenerated: false
+      };
     }
     const pending = pendingId;
     pendingId = null;
     if (seenIds.has(pending.id)) {
-      const id = generateId(kind, seenIds);
+      const id = generateId(kind, seenIds, `dup:${ pending.id }:${ seed }`);
       warnings.push({
         code: 'DUPLICATE_ID',
         message: `identifiant « ${ pending.id } » en double (ligne `
@@ -320,7 +331,7 @@ export function parseSequence(text: string): ParseResult {
     }
 
     if ((m = raw.match(BLOCK_OPEN_RE)) !== null) {
-      const idTag = takeIdTag(ID_KIND.block);
+      const idTag = takeIdTag(ID_KIND.block, lineNo, raw);
       const branch: BranchCst = {
         keyword: m[2] as BlockKeyword,
         headerRaw: raw,
@@ -390,7 +401,7 @@ export function parseSequence(text: string): ParseResult {
         raw,
         leftRaw: m[1],
         indent: m[2],
-        idTag: takeIdTag(ID_KIND.note),
+        idTag: takeIdTag(ID_KIND.note, lineNo, raw),
         position,
         participants: m[4].split(',').map((p) => p.trim()),
         text: m[5],
@@ -408,7 +419,7 @@ export function parseSequence(text: string): ParseResult {
         raw,
         leftRaw: m[1],
         indent: m[2],
-        idTag: takeIdTag(ID_KIND.message),
+        idTag: takeIdTag(ID_KIND.message, lineNo, raw),
         from: m[3],
         arrow: m[4] as ArrowToken,
         activation: m[5],

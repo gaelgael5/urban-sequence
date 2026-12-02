@@ -112,4 +112,18 @@ describe('getModel', () => {
     expect(withoutId.id).toMatch(/^m-[a-z0-9]{4,8}$/);
     expect(note.id).toMatch(/^n-[a-z0-9]{4,8}$/);
   });
+
+  it('les ids générés sont déterministes (deux lectures identiques)', () => {
+    const text = 'sequenceDiagram\n'
+      + '  A->>B: un\n'
+      + '  B-->>A: deux\n'
+      + '  Note over A: annotation\n'
+      + '  alt choix\n'
+      + '    A->>B: trois\n'
+      + '  end\n';
+    const first = modelOf(text).items.map((item) => item.id);
+    const second = modelOf(text).items.map((item) => item.id);
+    expect(first).toEqual(second);
+    expect(new Set(first).size).toBe(first.length);
+  });
 });

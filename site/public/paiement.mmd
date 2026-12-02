@@ -1,0 +1,32 @@
+sequenceDiagram
+  autonumber
+  title Commande en ligne — paiement et stock
+  participant C as Client
+  participant B as Boutique
+  participant P as Paiement
+  participant S as Stock
+  %% @m-cmd1
+  C->>B: Valider le panier
+  %% @m-stk1
+  B->>S: Réserver les articles
+  %% @b-alt1
+  alt articles disponibles
+    %% @m-stk2
+    S-->>B: Réservation confirmée
+    %% @b-loop1
+    loop au plus 3 tentatives
+      %% @m-pay1
+      B->>P: Autoriser le paiement
+      %% @m-pay2
+      P-->>B: Réponse d'autorisation
+    end
+    %% @m-ok
+    B-->>C: Commande confirmée
+  else rupture de stock
+    %% @m-ko1
+    S-->>B: Articles manquants
+    %% @m-ko2
+    B--xC: Commande refusée
+  end
+  %% @n-jrn
+  Note over B,P: Les tentatives échouées sont journalisées.

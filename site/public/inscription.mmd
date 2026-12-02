@@ -1,0 +1,19 @@
+sequenceDiagram
+  actor V as Visiteuse
+  participant W as Site
+  participant E as Courriel
+  %% @m-i1
+  V->>W: Créer un compte
+  %% @m-i2
+  W->>W: Vérifier le formulaire
+  %% @b-opt1
+  opt adresse déjà connue
+    %% @m-i3
+    W-->>V: Proposer la connexion
+  end
+  %% @m-i4
+  W-)E: Envoyer le message de bienvenue
+  %% @n-i1
+  Note right of E: Envoi asynchrone.
+  %% @m-i5
+  W-->>V: Compte créé

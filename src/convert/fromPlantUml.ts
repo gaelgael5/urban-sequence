@@ -1,0 +1,418 @@
+/**
+ * Conversion PlantUML (diagramme de séquence) → Mermaid, hors ligne
+ * (contrat : import_export.import_plantuml ; fonction pure exportée
+ * par le module). Aucune perte silencieuse : chaque construction non
+ * convertie produit un avertissement `PLANTUML_UNSUPPORTED` avec la
+ * ligne et le motif.
+ *
+ * Correspondances choisies (documentées dans le README) :
+ * - flèches : `->` → `->>`, `-->` → `-->>`, `->>` → `-)` (fine →
+ *   asynchrone ouverte), `-->>` → `--)`, `-x` → `-x`, `--x` → `--x` ;
+ *   formes inversées (`<-`, `<--`, `<<-`, `x-`) : participants
+ *   échangés ;
+ * - stéréotypes sans équivalent (`boundary`, `control`, `entity`,
+ *   `database`, `collections`, `queue`) → `participant`, avec
+ *   avertissement ;
+ * - `group [label]` → `critical label` (le libellé est conservé —
+ *   `rect` n'en affiche pas) ; `else` d'un `par` → `and`, d'un
+ *   `group`/`critical` → `option` ;
+ * - notes multilignes (`note … end note`) : lignes jointes par
+ *   `<br/>` ; `hnote` / `rnote` traités comme `note` ;
+ * - commentaires `' …` → `%% …`.
+ */
+
+import { UrbanSequenceError } from '../errors.ts';
+
+export interface PlantUmlWarning {
+  code: 'PLANTUML_UNSUPPORTED';
+  message: string;
+  line: number;
+}
+
+export interface FromPlantUmlResult {
+  mermaid: string;
+  warnings: PlantUmlWarning[];
+}
+
+/** Jetons de flèche PlantUML → (flèche Mermaid, inversée ?). */
+function arrowOf(token: string): { arrow: string; reversed: boolean } | null {
+  // retirer la couleur éventuelle : -[#red]> etc.
+  const clean = token.replace(/\[#[^\]]*\]/g, '');
+  const table: Record<string, string> = {
+    '->': '->>',
+    '-->': '-->>',
+    '->>': '-)',
+    '-->>': '--)',
+    '-\\': '->>',
+    '-/': '->>',
+    '-x': '-x',
+    '--x': '--x',
+    '->x': '-x',
+    '-->x': '--x',
+    '->o': '-)',
+    '-->o': '--)'
+  };
+  if (table[clean] !== undefined) {
+    return { arrow: table[clean], reversed: false };
+  }
+  const reversedTable: Record<string, string> = {
+    '<-': '->>',
+    '<--': '-->>',
+    '<<-': '-)',
+    '<<--': '--)',
+    'x-': '-x',
+    'x--': '--x',
+    'o<-': '-)',
+    'o<--': '--)'
+  };
+  if (reversedTable[clean] !== undefined) {
+    return { arrow: reversedTable[clean], reversed: true };
+  }
+  return null;
+}
+
+/** Nom de participant : alias nu, ou "entre guillemets". */
+const NAME = '(?:"[^"]+"|[^\\s":]+)';
+
+const DECL_RE = new RegExp(
+  `^(participant|actor|boundary|control|entity|database|collections`
+  + `|queue)\\s+(${ NAME })`
+  + `(?:\\s+as\\s+(${ NAME }))?`
+  + '((?:\\s+<<[^>]*>>|\\s+#\\S+|\\s+order\\s+\\d+)*)\\s*$',
+  'i');
+
+const MESSAGE_RE = new RegExp(
+  `^(${ NAME })\\s*(<<--|<<-|-->>|-->x|-->o|-->|->>|->x|->o|->`
+  + `|x--|x-|o<--|o<-|<--|<-|--x|-x|-\\\\|-/`
+  + `|-\\[#[^\\]]*\\]>|--\\[#[^\\]]*\\]>)`
+  + `\\s*([+*!-]*)\\s*(${ NAME })\\s*(?::\\s*(.*))?$`);
+
+const NOTE_ONE_RE =
+  /^[hr]?note\s+(left|right)\s+of\s+(.+?)\s*:\s*(.*)$/i;
+const NOTE_OVER_RE = /^[hr]?note\s+over\s+(.+?)\s*:\s*(.*)$/i;
+const NOTE_BLOCK_RE =
+  /^[hr]?note\s+(?:(left|right)\s+of|over)\s+(.+?)\s*$/i;
+
+const BLOCK_RE =
+  /^(alt|opt|loop|par|break|critical|group)(?:\s+(.*?))?\s*$/i;
+
+function unquote(name: string): string {
+  return name.startsWith('"') && name.endsWith('"')
+    ? name.slice(1, -1)
+    : name;
+}
+
+/** Alias Mermaid sûr dérivé d'un nom affiché. */
+function aliasOf(name: string): string {
+  const cleaned = unquote(name)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^A-Za-z0-9_.-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned === '' ? 'P' : cleaned;
+}
+
+/**
+ * Convertit un diagramme de séquence PlantUML en Mermaid.
+ * Lève `UrbanSequenceError` (`PLANTUML_PARSE_ERROR`, avec la ligne)
+ * sur un texte illisible ou qui n'est pas une séquence.
+ */
+export function fromPlantUml(text: string): FromPlantUmlResult {
+  const warnings: PlantUmlWarning[] = [];
+  const out: string[] = [ 'sequenceDiagram' ];
+  const aliasByName = new Map<string, string>();
+  const knownAliases = new Set<string>();
+  const stack: Array<{ keyword: string; line: number }> = [];
+  let sequenceSignals = 0;
+  let unknownSignals = 0;
+
+  const warn = (line: number, motif: string) => {
+    warnings.push({
+      code: 'PLANTUML_UNSUPPORTED',
+      message: `ligne ${ line } non convertie (${ motif })`,
+      line
+    });
+  };
+
+  const indent = () => '  '.repeat(stack.length + 1);
+
+  const resolve = (raw: string): string => {
+    const name = unquote(raw);
+    const known = aliasByName.get(name);
+    if (known !== undefined) {
+      return known;
+    }
+    if (knownAliases.has(name)) {
+      return name;
+    }
+    if (raw.startsWith('"')) {
+      // nom affiché jamais déclaré : alias dérivé + déclaration
+      let alias = aliasOf(raw);
+      while (knownAliases.has(alias)) {
+        alias += '_';
+      }
+      aliasByName.set(name, alias);
+      knownAliases.add(alias);
+      out.splice(1, 0, `  participant ${ alias } as ${ name }`);
+      return alias;
+    }
+    knownAliases.add(name);
+    return name;
+  };
+
+  const lines = text.split('\n');
+  let noteBlock: {
+    header: string;
+    lines: string[];
+  } | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineNo = i + 1;
+    const raw = lines[i];
+    const trimmed = raw.trim().replace(/\r$/, '');
+
+    if (noteBlock !== null) {
+      if (/^end\s*[hr]?note$/i.test(trimmed)) {
+        out.push(`${ indent() }${ noteBlock.header }: `
+          + noteBlock.lines.join('<br/>'));
+        noteBlock = null;
+      } else {
+        noteBlock.lines.push(trimmed);
+      }
+      continue;
+    }
+
+    if (trimmed === '') {
+      out.push('');
+      continue;
+    }
+    if (/^@startuml\b/i.test(trimmed) || /^@enduml\b/i.test(trimmed)) {
+      continue;
+    }
+    if (trimmed.startsWith("'")) {
+      out.push(`${ indent() }%%${ trimmed.slice(1) }`);
+      continue;
+    }
+
+    // constructions connues comme non converties — avant le reste
+    const unsupported: Array<[ RegExp, string ]> = [
+      [ /^(activate|deactivate)\b/i, 'activation' ],
+      [ /^==.*==$/, 'séparateur ==' ],
+      [ /^\.\.\./, 'délai …' ],
+      [ /^\|\|\|/, 'espacement |||' ],
+      [ /^ref\b/i, 'ref over' ],
+      [ /^skinparam\b/i, 'skinparam' ],
+      [ /^!/, 'préprocesseur !' ],
+      [ /^(hide|show)\b/i, 'hide / show' ],
+      [ /^box\b/i, 'box' ],
+      [ /^end\s*box$/i, 'box' ],
+      [ /^(header|footer|legend|end\s+legend|caption)\b/i,
+        'header / footer / legend' ],
+      [ /^(create|destroy)\b/i, 'create / destroy' ],
+      [ /^(return|activate)\b/i, 'return' ],
+      [ /^title$/i, 'titre multiligne' ],
+      [ /^autoactivate\b/i, 'autoactivate' ],
+      [ /^\/'/, 'commentaire bloc' ]
+    ];
+    const notConverted = unsupported.find(([ pattern ]) =>
+      pattern.test(trimmed));
+    if (notConverted !== undefined) {
+      warn(lineNo, notConverted[1]);
+      continue;
+    }
+
+    if (/^autonumber\b/i.test(trimmed)) {
+      const match = trimmed.match(/^autonumber(?:\s+(\d+)(?:\s+(\d+))?)?\s*$/i);
+      if (match === null) {
+        warn(lineNo, 'autonumber avancé (stop / resume / format)');
+      } else {
+        sequenceSignals++;
+        out.push(`${ indent() }autonumber`
+          + (match[1] === undefined ? '' : ` ${ match[1] }`)
+          + (match[2] === undefined ? '' : ` ${ match[2] }`));
+      }
+      continue;
+    }
+
+    const title = trimmed.match(/^title\s+(.+)$/i);
+    if (title !== null) {
+      out.push(`${ indent() }title ${ title[1] }`);
+      continue;
+    }
+
+    const declaration = trimmed.match(DECL_RE);
+    if (declaration !== null) {
+      const keyword = declaration[1].toLowerCase();
+      const extras = (declaration[4] ?? '').trim();
+      if (extras !== '') {
+        warn(lineNo, `attributs de déclaration ignorés (${ extras })`);
+      }
+      let display: string;
+      let alias: string;
+      if (declaration[3] !== undefined) {
+        // participant "Nom affiché" as Alias  (ou Alias as "Nom")
+        const left = unquote(declaration[2]);
+        const right = unquote(declaration[3]);
+        if (declaration[2].startsWith('"')
+          || !declaration[3].startsWith('"')) {
+          display = left;
+          alias = aliasOf(declaration[3]);
+        } else {
+          alias = aliasOf(declaration[2]);
+          display = right;
+        }
+      } else {
+        display = unquote(declaration[2]);
+        alias = aliasOf(declaration[2]);
+      }
+      let mermaidKeyword = 'participant';
+      if (keyword === 'actor') {
+        mermaidKeyword = 'actor';
+      } else if (keyword !== 'participant') {
+        warn(lineNo,
+          `stéréotype « ${ keyword } » sans équivalent → participant`);
+      }
+      aliasByName.set(display, alias);
+      aliasByName.set(unquote(declaration[2]), alias);
+      knownAliases.add(alias);
+      sequenceSignals++;
+      out.push(`${ indent() }${ mermaidKeyword } ${ alias }`
+        + (display === alias ? '' : ` as ${ display }`));
+      continue;
+    }
+
+    const noteOne = trimmed.match(NOTE_ONE_RE);
+    if (noteOne !== null) {
+      const target = resolve(noteOne[2].trim());
+      sequenceSignals++;
+      out.push(`${ indent() }Note ${ noteOne[1].toLowerCase() } of `
+        + `${ target }: ${ noteOne[3] }`);
+      continue;
+    }
+    const noteOver = trimmed.match(NOTE_OVER_RE);
+    if (noteOver !== null) {
+      const targets = noteOver[1].split(',')
+        .map((part) => resolve(part.trim())).join(',');
+      sequenceSignals++;
+      out.push(`${ indent() }Note over ${ targets }: ${ noteOver[2] }`);
+      continue;
+    }
+    const noteBlockStart = trimmed.match(NOTE_BLOCK_RE);
+    if (noteBlockStart !== null) {
+      const position = noteBlockStart[1] === undefined
+        ? 'over'
+        : `${ noteBlockStart[1].toLowerCase() } of`;
+      const targets = noteBlockStart[2].split(',')
+        .map((part) => resolve(part.trim())).join(',');
+      sequenceSignals++;
+      noteBlock = {
+        header: `Note ${ position } ${ targets }`,
+        lines: []
+      };
+      continue;
+    }
+
+    if (/^end$/i.test(trimmed)) {
+      if (stack.length === 0) {
+        throw new UrbanSequenceError(
+          'PLANTUML_PARSE_ERROR',
+          `« end » sans bloc ouvert (ligne ${ lineNo })`,
+          { line: lineNo });
+      }
+      stack.pop();
+      out.push(`${ indent() }end`);
+      continue;
+    }
+
+    if (/^else\b/i.test(trimmed) || /^option\b/i.test(trimmed)) {
+      const label = trimmed.replace(/^(else|option)\s*/i, '');
+      const top = stack[stack.length - 1];
+      if (top === undefined) {
+        throw new UrbanSequenceError(
+          'PLANTUML_PARSE_ERROR',
+          `« else » hors d'un bloc (ligne ${ lineNo })`,
+          { line: lineNo });
+      }
+      const keyword = top.keyword === 'par'
+        ? 'and'
+        : (top.keyword === 'critical' || top.keyword === 'group'
+          ? 'option'
+          : 'else');
+      out.push(`${ '  '.repeat(stack.length) }${ keyword }`
+        + (label === '' ? '' : ` ${ label }`));
+      continue;
+    }
+
+    const block = trimmed.match(BLOCK_RE);
+    if (block !== null) {
+      const keyword = block[1].toLowerCase();
+      const label = block[2] ?? '';
+      // group → critical : le libellé est conservé (rect n'en a pas)
+      const mermaidKeyword = keyword === 'group' ? 'critical' : keyword;
+      out.push(`${ indent() }${ mermaidKeyword }`
+        + (label === '' ? '' : ` ${ label }`));
+      stack.push({ keyword, line: lineNo });
+      sequenceSignals++;
+      continue;
+    }
+
+    const message = trimmed.match(MESSAGE_RE);
+    if (message !== null) {
+      const arrow = arrowOf(message[2]);
+      if (arrow !== null) {
+        if (message[3] !== '') {
+          warn(lineNo,
+            `activation « ${ message[3] } » sur le message, ignorée`);
+        }
+        let from = resolve(message[1]);
+        let to = resolve(message[4]);
+        if (arrow.reversed) {
+          [ from, to ] = [ to, from ];
+        }
+        sequenceSignals++;
+        out.push(`${ indent() }${ from }${ arrow.arrow }${ to }: `
+          + (message[5] ?? ''));
+        continue;
+      }
+    }
+
+    unknownSignals++;
+    warn(lineNo, `construction non reconnue : « ${ trimmed } »`);
+  }
+
+  if (noteBlock !== null) {
+    throw new UrbanSequenceError(
+      'PLANTUML_PARSE_ERROR',
+      'note multiligne jamais fermée (« end note » manquant)');
+  }
+  if (stack.length > 0) {
+    throw new UrbanSequenceError(
+      'PLANTUML_PARSE_ERROR',
+      `bloc ouvert ligne ${ stack[stack.length - 1].line } jamais `
+      + 'fermé (« end » manquant)',
+      { line: stack[stack.length - 1].line });
+  }
+  if (sequenceSignals === 0) {
+    throw new UrbanSequenceError(
+      'PLANTUML_PARSE_ERROR',
+      'pas un diagramme de séquence PlantUML (aucun participant, '
+      + 'message ni bloc de séquence)',
+      { line: 1 });
+  }
+
+  // un texte massivement incompris est plus sûrement un autre type
+  // de diagramme PlantUML (classes, activité…)
+  if (unknownSignals > sequenceSignals) {
+    throw new UrbanSequenceError(
+      'PLANTUML_PARSE_ERROR',
+      'pas un diagramme de séquence PlantUML (constructions '
+      + 'majoritairement inconnues)',
+      { line: 1 });
+  }
+
+  let mermaid = out.join('\n');
+  if (!mermaid.endsWith('\n')) {
+    mermaid += '\n';
+  }
+  return { mermaid, warnings };
+}

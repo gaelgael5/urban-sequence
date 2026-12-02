@@ -6,6 +6,265 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Contrat (ajout mineur, compatible) :
+
+- **Code `DUPLICATE_ID`** inscrit dans `codes_erreur` : avertissement
+  émis par `urban-sequence-error` quand un identifiant `%% @id`
+  apparaît deux fois dans le texte (`id` et `line` renseignés) ; le
+  second élément reçoit un nouvel identifiant. Le composant l'émettait
+  déjà, le contrat le promet désormais.
+
+Import PlantUML (epic « Import / export ») :
+
+- **`fromPlantUml(text)` → `{ mermaid, warnings }`** (fonction pure
+  exportée par le module, hors ligne) et **`importPlantUml(text)`**
+  qui la charge. Périmètre : déclarations (`participant`, `actor` ;
+  `boundary` / `control` / `entity` / `database` / `collections` /
+  `queue` → `participant` avec avertissement), alias `as` et noms
+  entre guillemets, flèches (`->`→`->>`, `-->`→`-->>`, fines →
+  asynchrones, croix, formes inversées = participants échangés),
+  auto-messages, `alt/else`, `opt`, `loop`, `par`…`else` → `and`,
+  `critical`, `break`, `group [libellé]` → `critical` (libellé
+  conservé), notes gauche/droite/over y compris multilignes
+  (`end note` → `<br/>`), `autonumber`, `title`, commentaires `'` →
+  `%%`. Tableau complet au README.
+- **Aucune perte silencieuse** : chaque construction non convertie
+  (`activate`, `== … ==`, `...`, `|||`, `ref over`, `box`,
+  `skinparam`, `!…`, couleurs…) produit `PLANTUML_UNSUPPORTED` avec
+  la **ligne et le motif**. PlantUML illisible ou autre type de
+  diagramme : `PLANTUML_PARSE_ERROR`, le diagramme courant n'est pas
+  remplacé. Texte sans `@startuml` accepté si c'est une séquence.
+- Démonstration : « Charger (PlantUML) » dans le panneau d'import,
+  avertissements affichés.
+
+Import et export Mermaid (epic « Import / export ») :
+
+- **`importMermaid(text)` → `{ warnings }`** : charge un diagramme
+  écrit ailleurs (Mermaid Live, documentation, IA) — l'annexe
+  repart de zéro, les identifiants manquants sont **écrits tout de
+  suite**, et le résultat liste les lignes conservées telles
+  quelles (non éditables au dessin) et les identifiants en double.
+  Un texte qui n'est pas un `sequenceDiagram` lève `NOT_SEQUENCE`
+  sans remplacer le diagramme courant. Fonctionne aussi sur un
+  élément vierge ; refusé en `readonly`.
+- **`exportMermaid({ withIds })`** : le Mermaid courant ;
+  `withIds: false` retire les commentaires `%% @id` pour coller le
+  diagramme dans un outil tiers — export sans identifiants puis
+  import : même dessin, nouveaux identifiants.
+- Démonstration : panneau « Importer Mermaid… » (avec la liste des
+  avertissements) et téléchargement « .mmd sans ids ».
+
+Numérotation automatique et lecture seule (epic « Édition au
+dessin ») :
+
+- **`setAutonumber(false | true | { start, step })`** : écrit
+  `autonumber` / `autonumber 10 5` dans le Mermaid (la ligne
+  existante est remplacée à sa place) ; activer puis désactiver
+  rend le texte de départ ; `step` nul ou négatif refusé. Les
+  numéros sont dessinés sur les flèches et exposés en lecture seule
+  (`number`). Interrupteur « N° auto » dans la boîte à outils.
+- **Lecture seule** (bilan) : la sélection et son événement restent
+  possibles ; aucune commande d'édition n'est visible (boîte à
+  outils, boutons ▲ ▼, barre Encadrer, actions de bloc) ; la fenêtre
+  de propriétés s'affiche en lecture ; toute modification refuse
+  avec `READONLY`.
+
+Ajouter et supprimer des éléments, boîte à outils (epic « Édition au
+dessin ») :
+
+- **Méthodes du contrat** : `insertParticipant` (alias validé — un
+  mot sans espace ni caractère spécial — et unique, sinon refus
+  explicite), `insertMessage` / `insertNote` (participants
+  existants exigés, `UNKNOWN_ID` sinon ; `after` = id, sinon à la
+  fin), `remove(ids)` — un bloc part avec son contenu, un
+  participant avec sa déclaration, ses messages et ses notes, et
+  les **entrées d'annexe suivent**. Le nouvel élément est
+  sélectionné et l'événement de sélection émis.
+- NB : `remove()` **sans argument** reste le `remove()` du DOM
+  (l'élément se détache de la page) — `<urban-sequence>` est un
+  HTMLElement ; le `remove(ids)` du contrat prend toujours un
+  tableau.
+- **Boîte à outils par défaut** (`toolbox="default"`), masquée par
+  `toolbox="none"` : participant, acteur, message, réponse
+  (pointillée), note, bloc (encadre la sélection). Ajout d'un
+  message **en deux clics** sur les lignes de vie (émetteur puis
+  destinataire, Échap annule), insertion après l'élément
+  sélectionné sinon à la fin.
+- **Touche Suppr** : supprime la sélection ; un participant qui a
+  des messages demande **confirmation** et part avec eux. En
+  `readonly` : tout refuse (`READONLY`), boîte à outils masquée.
+- Démonstration : case « Boîte à outils de l'hôte »
+  (`toolbox="none"` + méthodes `insert*`).
+
+Encadrer une sélection dans un bloc (epic « Édition au dessin ») :
+
+- **`wrap(ids, type, label?)`** : encadre une sélection **continue
+  et de même niveau** dans un bloc (`alt`, `opt`, `loop`, `par`,
+  `critical`, `break`, `rect`) — sinon `SELECTION_NOT_CONTIGUOUS`.
+  Encadrer dans un bloc existant crée un bloc imbriqué ; le bloc
+  créé devient la sélection.
+- **`unwrap(blockId)`** : retire le cadre, le contenu de toutes les
+  branches est conservé dans l'ordre ; `wrap` puis `unwrap` rend le
+  Mermaid de départ. **`addBranch(blockId, label)`** ajoute un
+  `else` / `and` / `option` vide (refusé sur un bloc à une seule
+  branche possible).
+- **Barre « Encadrer »** sur la sélection (type en clair : Si /
+  Sinon, Optionnel, Boucle, Parallèle, Critique, Interruption,
+  Zone ; saisie du libellé), grisée quand la sélection n'est pas
+  continue. Dans la fenêtre d'un bloc : changer le type (déjà là),
+  **ajouter une branche**, **retirer une branche** (son contenu
+  remonte dans la précédente), **retirer le cadre**.
+
+Monter / descendre un élément (epic « Édition au dessin ») :
+
+- **`moveUp(id)` / `moveDown(id)`** : échange avec le voisin du même
+  niveau ; au bord d'un bloc, l'élément **en sort** (juste au-dessus
+  / au-dessous) ou **y entre** (fin de la dernière branche en
+  montant, début de la première en descendant) ; passage d'une
+  branche à l'autre (`else` / `and` / `option`) dans le même bloc.
+  Un bloc entier se déplace aussi. Aux bords du diagramme :
+  `INVALID_MOVE`. Le commentaire `%% @id` suit l'élément ; la
+  numérotation `autonumber` est recalculée ; une suite de
+  déplacements puis leurs inverses rend le Mermaid de départ (sur un
+  texte aux identifiants écrits).
+- **Boutons ▲ ▼** près de l'élément sélectionné (grisés aux bords),
+  **flèches haut / bas** du clavier ; au survol d'un bouton, une
+  **ligne de repère** montre où l'élément atterrira. L'élément reste
+  sélectionné après le déplacement. En `readonly` : refus
+  (`READONLY`), boutons masqués.
+- Les lignes déplacées gardent leur texte exact (l'indentation
+  d'origine suit l'élément — sans incidence Mermaid).
+
+Description Markdown par le délégué textEditor (epic « Édition au
+dessin ») :
+
+- **Section « Description (Markdown) »** dans la fenêtre intégrée :
+  monte le **délégué `textEditor`** du contrat
+  (`element.delegates = { textEditor }` —
+  `(container, { value, onChange, item }) => dispose`) ou, par
+  défaut, une zone de texte simple. `onChange` écrit dans l'annexe
+  (`items.<id>.description`) et émet `urban-sequence-change` ;
+  `dispose` est appelé quand la sélection change ou que la fenêtre
+  se ferme. Aucune dépendance BlockNote.
+- Description **vidée** : la clé `description` est retirée de
+  l'annexe, l'entrée disparaît si elle n'a plus aucune clé (dans un
+  patch `extend`, une valeur `null` retire la clé).
+- **Repère discret** (point accent) sur les éléments qui portent une
+  description — messages, notes, blocs, participants — avec le début
+  du texte en info-bulle. En `readonly`, la description s'affiche
+  sans éditeur.
+- Démonstration : case « Délégué textEditor factice » (éditeur de
+  l'hôte différent du défaut).
+
+Sélection remontée à l'hôte et fenêtre de propriétés (epic
+« Édition au dessin ») :
+
+- **Sélection au clic** sur une flèche, une note, un bloc (par son
+  cadre ou son libellé) ou un participant ; multiple par Ctrl/Cmd +
+  clic, plage par Maj + clic (ordre du document), Échap
+  désélectionne ; surbrillance aux couleurs du thème.
+- **Événement annulable `urban-sequence-select`** : `items` (les
+  Items du contrat, `extend` compris — vide à la désélection) et
+  `apply(id, patch)` qui renvoie une modification au diagramme.
+  Sans `preventDefault()`, la **petite fenêtre de propriétés
+  intégrée** s'affiche près de l'élément ; avec, l'hôte affiche son
+  propre composant (property grid d'Ossie).
+- Fenêtre intégrée par type — message : émetteur, destinataire
+  (listes des participants existants : un participant inexistant est
+  refusé), type de flèche, libellé ; note : position, participants
+  (validés), texte ; bloc : type (contraint par le nombre de
+  branches), libellés des branches ; participant : type, libellé
+  (alias non modifiable ; participant implicite non éditable).
+- Méthodes du contrat `select(ids)` (programmatique, sans événement
+  ni fenêtre) et `getSelection()`.
+- **`update(id, patch)` complété** : `from` / `to` / `arrow` d'un
+  message, `position` / `participants` d'une note, `type` et
+  `branches` (libellés) d'un bloc, `type` d'un participant déclaré —
+  seule la ligne touchée est réécrite. En `readonly`, la sélection
+  reste possible, la modification refuse (`READONLY`).
+- Démonstration : case « Hôte factice » (preventDefault + fiche
+  maison, avec `apply`).
+
+Parseur Python en lecture pour les hôtes (epic « Socle ») :
+
+- **`urban_sequence.parse(mermaid, extend=None)`** → le même modèle
+  que `getModel()` côté TypeScript (participants, items avec
+  identifiants, blocs, numéros, `extend` de chaque item), en dicts
+  JSON-compatibles, sans dépendance. **Lecture seule** : pas de
+  réécriture Python en v1. Erreurs typées `UrbanSequenceError` avec
+  les codes du contrat (`PARSE_ERROR` avec ligne, `NOT_SEQUENCE`).
+- **Identifiants générés DÉTERMINISTES des deux côtés** (FNV-1a sur
+  « kind:ligne:contenu », base36, 6 caractères) : deux lectures du
+  même texte rendent les mêmes identifiants, en TypeScript comme en
+  Python — un hôte ne référence durablement que des identifiants
+  écrits dans le texte. (Avant : identifiants aléatoires côté
+  TypeScript.)
+- **Parité testée** : les fixtures sont partagées (pas recopiées) et
+  la CI compare le modèle JSON des deux parseurs sur chacune
+  (`scripts/dump-ts-models.mjs` + `python/tests/test_parity.py`).
+- Contrat mis à jour (ajout mineur, prévu par le ticket) :
+  `livraison.paquet_python.portee` et `hors_perimetre` — la
+  réécriture Python reste hors périmètre.
+
+Site de démonstration (epic « Socle ») :
+
+- **Quatre exemples** d'un domaine neutre (commande en ligne) :
+  Commande (exemple du contrat), Paiement & stock (Client /
+  Boutique / Paiement / Stock, si/sinon + boucle, annexe),
+  Inscription (acteur, opt, auto-message, asynchrone), Tour des
+  constructions (8 flèches, par, critical, break, rect,
+  activations).
+- **Fichier `.mmd` local** : chargement dans la page ; un fichier
+  invalide affiche l'erreur sans casser la page.
+- **Téléchargement** du `.mmd` et du `.extend.yaml` courants (mis à
+  jour à chaque modification).
+- Même contenu dans les deux livraisons (page statique GitHub
+  Pages, application FastAPI servie par `urban_sequence.mount`),
+  utilisable à 1280 px.
+
+Vue source (epic « Socle ») :
+
+- **Propriété `view`** (`diagram` | `source`, reflétée sur
+  l'attribut) : en `source`, le texte Mermaid s'édite dans une zone
+  à police fixe (`--urban-sequence-font-family-mono`). Chaque
+  modification valide est appliquée (débouncée) et émet
+  `urban-sequence-change` ; le dessin se met à jour.
+- Aller-retour dessin → texte → dessin sans modification :
+  `getSource()` inchangé (pas de rechargement si le texte est
+  identique).
+- Texte invalide : `PARSE_ERROR` avec la ligne, la saisie reste dans
+  la zone, le dernier dessin valide reste affiché avec un bandeau
+  d'erreur — aucune perte.
+- Un `%% @id` supprimé à la main est régénéré ; l'entrée d'annexe
+  correspondante devient orpheline (`ORPHAN_ITEM`, émis une seule
+  fois par entrée). En `readonly`, la zone n'est pas modifiable.
+- Démonstration : boutons Vue « Dessin / Texte ».
+
+Rendu SVG maison (epic « Socle ») :
+
+- **Dessin à partir du modèle**, sans Mermaid.js : participants
+  (boîte) et acteurs (bonhomme) en tête et en pied, lignes de vie,
+  les 8 types de flèches, auto-messages, notes (gauche / droite /
+  sur un ou plusieurs participants), blocs imbriqués avec type,
+  libellé et séparateurs de branches, numéros `autonumber`, titre ;
+  `rect rgb(…)` colore le fond. Libellés longs : retour à la ligne
+  (`<br/>` respecté), largeur de colonnes adaptée aux contraintes —
+  pas de chevauchement de textes (testé sur toutes les fixtures).
+- Chaque élément dessiné porte son **`data-item-id`** — la prise de
+  la sélection de l'epic « Édition au dessin ».
+- **Lignes inconnues** : repère discret grisé avec info-bulle
+  portant le texte, sans casser la mise en page.
+- **Thème par variables CSS** `--urban-sequence-*` (font-family,
+  text, muted, accent, surface, border, note-background,
+  note-border), même mécanisme qu'urban-dmn ; le dessin suit les
+  variables à chaud.
+- **`getDiagramSvg()`** : SVG autonome (styles et thème résolus
+  intégrés), pour une vignette.
+- Performance : 30 participants × 300 messages en moins d'une
+  seconde, défilement dans l'élément. Diagramme vide : état lisible.
+- Démonstration : le dessin remplace le texte d'attente ; boutons de
+  thème (Défaut / Ossie).
+
 Parseur Mermaid et réécriture sans perte (epic « Socle ») :
 
 - **Parseur TypeScript** `sequenceDiagram` → modèle du contrat, et
@@ -22,8 +281,7 @@ Parseur Mermaid et réécriture sans perte (epic « Socle ») :
   un au chargement, en mémoire ; les identifiants ne sont écrits dans
   le Mermaid qu'à la première modification. Identifiant en double :
   le second est régénéré, avec un avertissement (code `DUPLICATE_ID`,
-  émis par `urban-sequence-error` — **proposé au contrat**, ajout
-  mineur à valider ; non encore inscrit dans `docs/contrat.yaml`).
+  émis par `urban-sequence-error`, inscrit au contrat).
 - **Annexe `.extend.yaml`** : chargée par `setSource` (objet du
   contrat ou texte YAML du fichier), rendue par `getSource`, exposée
   sur chaque Item (`extend`) ; entrées orphelines conservées et

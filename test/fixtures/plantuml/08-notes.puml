@@ -1,0 +1,10 @@
+@startuml
+Alice -> Bob : hello
+note left of Alice : this is a first note
+note right of Bob : this is another note
+note over Alice, Bob : note partagée
+note over Bob
+  une note
+  sur plusieurs lignes
+end note
+@enduml

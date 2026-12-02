@@ -1,0 +1,15 @@
+@startuml
+skinparam backgroundColor #EEEBDC
+box "Internal Service" #LightBlue
+participant A
+end box
+participant B
+A -> B : appel
+activate B
+== Initialisation ==
+... 5 minutes plus tard ...
+|||
+ref over A, B : voir l'autre diagramme
+B --> A : réponse
+deactivate B
+@enduml

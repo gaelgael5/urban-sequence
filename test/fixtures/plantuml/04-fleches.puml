@@ -1,0 +1,9 @@
+@startuml
+A -> B : pleine
+A --> B : pointillée
+A ->> B : fine
+A -x B : croix
+A <- B : inversée pleine
+A <-- B : inversée pointillée
+A -> A : vers soi-même
+@enduml

@@ -1,0 +1,33 @@
+sequenceDiagram
+  title Tour des constructions
+  participant A as Amont
+  participant B as Aval
+  A->B: ligne pleine
+  A-->B: ligne pointillée
+  A->>B: flèche pleine
+  A-->>B: flèche pointillée
+  A-xB: croix
+  A--)B: asynchrone
+  %% @b-par1
+  par traitement
+    A->>A: calcul local
+  and journal
+    A->>B: trace
+  end
+  %% @b-cr1
+  critical connexion
+    A->>B: ouvrir
+  option délai dépassé
+    A->>A: réessayer
+  end
+  %% @b-brk
+  break incident
+    A-->>A: arrêt
+  end
+  rect rgb(230, 240, 255)
+    %% @n-zone
+    Note over A,B: zone mise en avant
+  end
+  activate B
+  A->>B: pendant activation (ligne conservée)
+  deactivate B

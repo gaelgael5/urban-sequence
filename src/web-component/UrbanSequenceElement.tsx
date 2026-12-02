@@ -3,22 +3,41 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import {
   CHANGE_EVENT,
+  SELECT_EVENT,
+  type ArrowKind,
+  type Item,
+  type Participant,
+  type SelectDetail,
   type SequenceExtend,
   type SequenceModel,
-  type SequenceSource
+  type SequenceSource,
+  type TextEditorDelegate,
+  type UrbanSequenceDelegates
 } from '../contract/types.ts';
 import {
   ERROR_EVENT,
   UrbanSequenceError,
-  type ErrorDetail,
-  type UrbanSequenceErrorCode
+  type ErrorDetail
 } from '../errors.ts';
+import { fromPlantUml } from '../convert/fromPlantUml.ts';
 import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
-import { parseSequence } from '../model/parse.ts';
+import { parseSequence, type ParseSuccess } from '../model/parse.ts';
+import { layoutDiagram, type Layout } from '../render/layout.ts';
+import { createMeasurer } from '../render/measure.ts';
+import {
+  effectiveFontFamily,
+  livePalette,
+  resolvedPalette
+} from '../render/palette.ts';
+import { renderSvg } from '../render/svg.ts';
+
+/** Délai avant d'appliquer le texte tapé dans la vue source. */
+const APPLY_DELAY_MS = 200;
 
 /* Styles internes du composant : dans le Shadow DOM, jamais dans la
- * page hôte. */
+ * page hôte. Le thème passe par les variables --urban-sequence-*
+ * posées sur l'élément (voir src/render/palette.ts). */
 const COMPONENT_CSS = `
 :host {
   display: block;
@@ -34,16 +53,74 @@ const COMPONENT_CSS = `
   border-radius: 6px;
   background: #fbfcfc;
   color: #3c4a52;
-  font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: 14px/1.5 var(--urban-sequence-font-family, system-ui,
+    -apple-system, 'Segoe UI', Roboto, sans-serif);
+}
+.urban-sequence-container.us-has-diagram {
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  background: var(--urban-sequence-surface, #ffffff);
+}
+.urban-sequence-container.us-mode-source {
+  align-items: stretch;
+  justify-content: stretch;
+  overflow: hidden;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  background: var(--urban-sequence-surface, #ffffff);
+}
+.urban-sequence-diagram-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+  outline: none;
+}
+.urban-sequence-diagram svg {
+  display: block;
+}
+.urban-sequence-source {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.urban-sequence-source textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 160px;
+  border: 0;
+  outline: none;
+  resize: none;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  background: transparent;
+  color: var(--urban-sequence-text, #13232e);
+  font: 12.5px/1.55 var(--urban-sequence-font-family-mono,
+    ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+}
+.urban-sequence-banner {
+  padding: 6px 12px;
+  color: #7a1f1f;
+  font-size: 12.5px;
+  border-top: 1px solid var(--urban-sequence-border, #b9c7cc);
+}
+.urban-sequence-diagram-wrap .urban-sequence-banner {
+  border-top: 0;
+  border-bottom: 1px solid var(--urban-sequence-border, #b9c7cc);
+  position: sticky;
+  left: 0;
+}
+.urban-sequence-banner code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .urban-sequence-waiting,
-.urban-sequence-status {
+.urban-sequence-empty {
   max-width: 44em;
   padding: 16px 20px;
   text-align: center;
 }
-.urban-sequence-waiting strong,
-.urban-sequence-status strong {
+.urban-sequence-waiting strong {
   display: block;
   margin-bottom: 6px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -57,14 +134,736 @@ const COMPONENT_CSS = `
 .urban-sequence-error code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+.urban-sequence-props {
+  position: absolute;
+  z-index: 5;
+  min-width: 230px;
+  max-width: 300px;
+  background: var(--urban-sequence-surface, #ffffff);
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+  padding: 10px 12px 12px;
+  font-size: 12.5px;
+}
+.urban-sequence-props header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.urban-sequence-props header code {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--urban-sequence-muted, #64727b);
+}
+.urban-sequence-props .us-close {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--urban-sequence-muted, #64727b);
+}
+.us-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+}
+.us-field > span {
+  color: var(--urban-sequence-muted, #64727b);
+  font-size: 11.5px;
+}
+.us-field input,
+.us-field select {
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+}
+.us-field input.us-invalid {
+  border-color: #b3261e;
+  outline-color: #b3261e;
+}
+.urban-sequence-props .us-hint {
+  color: var(--urban-sequence-muted, #64727b);
+  font-style: italic;
+  margin-top: 6px;
+}
+.us-description-area {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 72px;
+  resize: vertical;
+  font: inherit;
+  padding: 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+}
+.us-toolbox {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+  background: var(--urban-sequence-surface, #ffffff);
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+}
+.us-toolbox button {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  padding: 3px 8px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-toolbox button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.us-insert-hint {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 5px 10px;
+  background: var(--urban-sequence-accent, #0f5c55);
+  color: var(--urban-sequence-surface, #ffffff);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.us-wrap-bar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--urban-sequence-surface, #ffffff);
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+  font-size: 12px;
+}
+.us-wrap-bar select,
+.us-wrap-bar input,
+.us-wrap-bar button {
+  font: inherit;
+  padding: 3px 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+}
+.us-wrap-bar input {
+  width: 110px;
+}
+.us-wrap-bar button {
+  cursor: pointer;
+}
+.us-wrap-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.us-wrap-bar .us-wrap-warn {
+  color: #7a1f1f;
+}
+.us-branch-row {
+  display: flex;
+  gap: 4px;
+}
+.us-branch-row input {
+  flex: 1;
+  min-width: 0;
+}
+.us-branch-row button,
+.urban-sequence-props .us-block-action {
+  font: inherit;
+  padding: 2px 8px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.urban-sequence-props .us-block-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.urban-sequence-props .us-block-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.us-move-controls {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.us-move-controls button {
+  font-size: 10px;
+  line-height: 1;
+  padding: 3px 5px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 3px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-move-controls button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.us-move-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed var(--urban-sequence-accent, #0f5c55);
+  pointer-events: none;
+  z-index: 3;
+}
+.us-description-static {
+  white-space: pre-wrap;
+  border: 1px dashed var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  padding: 6px;
+  max-height: 120px;
+  overflow: auto;
+}
 `;
 
-type ViewState =
+type DiagramState =
   | { kind: 'empty' }
-  | { kind: 'loaded'; participants: number; items: number }
+  | { kind: 'empty-diagram' }
+  | { kind: 'diagram'; svg: string }
   | { kind: 'error'; code: string; message: string; line?: number };
 
-function View({ state }: { state: ViewState }) {
+interface SourceError {
+  code: string;
+  message: string;
+  line?: number;
+}
+
+interface PropsWindowState {
+  id: string;
+  x: number;
+  y: number;
+}
+
+const ARROWS: ArrowKind[] = [
+  'solid', 'dotted', 'solid-arrow', 'dotted-arrow',
+  'solid-cross', 'dotted-cross', 'solid-async', 'dotted-async'
+];
+
+const BLOCK_TYPE_CHOICES =
+  [ 'alt', 'opt', 'loop', 'par', 'critical', 'break', 'rect' ];
+
+const KIND_LABEL: Record<Item['kind'], string> = {
+  message: 'Message',
+  note: 'Note',
+  block: 'Bloc',
+  participant: 'Participant'
+};
+
+function ErrorBanner({ error }: { error: SourceError }) {
+  return (
+    <div className="urban-sequence-banner" role="alert">
+      <code>{error.code}</code>
+      {error.line !== undefined && <> (ligne {error.line})</>}
+      {' — '}
+      {error.message}
+    </div>
+  );
+}
+
+function Field(props: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="us-field">
+      <span>{props.label}</span>
+      {props.children}
+    </label>
+  );
+}
+
+/** Saisie de la liste de participants d'une note, validée contre
+ * les participants existants (jamais appliquée invalide). */
+function NoteParticipantsField(props: {
+  item: Item & { kind: 'note' };
+  known: Set<string>;
+  readOnly: boolean;
+  onApply: (id: string, patch: UpdatePatch) => void;
+}) {
+  const [ draft, setDraft ] = React.useState(
+    props.item.participants.join(', '));
+  React.useEffect(() => {
+    setDraft(props.item.participants.join(', '));
+  }, [ props.item.id, props.item.participants.join(',') ]);
+  const parts = draft.split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '');
+  const valid = parts.length > 0
+    && parts.every((entry) => props.known.has(entry))
+    && (props.item.position === 'over' || parts.length === 1);
+  return (
+    <Field label="Participants (séparés par des virgules)">
+      <input
+        value={draft}
+        readOnly={props.readOnly}
+        className={valid ? '' : 'us-invalid'}
+        onChange={(event) => {
+          const value = event.target.value;
+          setDraft(value);
+          const next = value.split(',')
+            .map((entry) => entry.trim())
+            .filter((entry) => entry !== '');
+          const ok = next.length > 0
+            && next.every((entry) => props.known.has(entry))
+            && (props.item.position === 'over' || next.length === 1);
+          if (ok && !props.readOnly) {
+            props.onApply(props.item.id, { participants: next });
+          }
+        }}
+      />
+    </Field>
+  );
+}
+
+/** Délégué par défaut du contrat : une zone de texte simple. */
+const defaultTextEditor: TextEditorDelegate = (container, options) => {
+  const textarea = document.createElement('textarea');
+  textarea.className = 'us-description-area';
+  textarea.value = options.value;
+  textarea.rows = 4;
+  textarea.addEventListener('input',
+    () => options.onChange(textarea.value));
+  container.appendChild(textarea);
+  return () => textarea.remove();
+};
+
+/** Section « Description (Markdown) » : monte le délégué textEditor
+ * de l'hôte (ou la zone de texte par défaut) et appelle son dispose
+ * quand la sélection change ou que la fenêtre se ferme. */
+function DescriptionSection(props: {
+  item: Item;
+  delegate: TextEditorDelegate | undefined;
+  readOnly: boolean;
+  onChange: (id: string, value: string) => void;
+}) {
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  const description = typeof props.item.extend.description === 'string'
+    ? props.item.extend.description
+    : '';
+  const { item, delegate, readOnly, onChange } = props;
+  React.useEffect(() => {
+    const container = ref.current;
+    if (container === null || readOnly) {
+      return undefined;
+    }
+    const editor = delegate ?? defaultTextEditor;
+    const dispose = editor(container, {
+      value: typeof item.extend.description === 'string'
+        ? item.extend.description
+        : '',
+      onChange: (value) => onChange(item.id, value),
+      item
+    });
+    return () => {
+      try {
+        if (typeof dispose === 'function') {
+          dispose();
+        }
+      } finally {
+        container.replaceChildren();
+      }
+    };
+    // remonté seulement quand l'élément ou le délégué change
+  }, [ item.id, delegate, readOnly ]);
+  if (readOnly) {
+    return (
+      <div className="us-field">
+        <span>Description (Markdown)</span>
+        <div className="us-description-static">
+          {description === '' ? '—' : description}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="us-field">
+      <span>Description (Markdown)</span>
+      <div ref={ref} />
+    </div>
+  );
+}
+
+/** Boîte à outils par défaut (contrat : boite_a_outils), masquée
+ * par toolbox="none" — l'hôte branche alors la sienne sur les
+ * méthodes insert* / wrap. */
+function Toolbox(props: {
+  canWrapSelection: boolean;
+  autonumberOn: boolean;
+  onAction: (action: 'participant' | 'actor' | 'message'
+    | 'reply' | 'note' | 'block' | 'autonumber') => void;
+}) {
+  const button = (
+    action: Parameters<typeof props.onAction>[0],
+    name: string,
+    enabled = true
+  ) => (
+    <button type="button" disabled={!enabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onAction(action);
+      }}>{name}</button>
+  );
+  return (
+    <div className="us-toolbox" aria-label="Boîte à outils">
+      {button('participant', 'Participant')}
+      {button('actor', 'Acteur')}
+      {button('message', 'Message')}
+      {button('reply', 'Réponse')}
+      {button('note', 'Note')}
+      {button('block', 'Bloc (sélection)', props.canWrapSelection)}
+      {button('autonumber',
+        `N° auto : ${ props.autonumberOn ? 'oui' : 'non' }`)}
+    </div>
+  );
+}
+
+const WRAP_CHOICES: Array<[ string, string ]> = [
+  [ 'alt', 'Si / Sinon' ],
+  [ 'opt', 'Optionnel' ],
+  [ 'loop', 'Boucle' ],
+  [ 'par', 'Parallèle' ],
+  [ 'critical', 'Critique' ],
+  [ 'break', 'Interruption' ],
+  [ 'rect', 'Zone' ]
+];
+
+/** Barre « Encadrer » (contrat : comportements.encadrement) —
+ * grisée quand la sélection n'est pas continue et de même niveau. */
+function WrapBar(props: {
+  count: number;
+  canWrap: boolean;
+  onWrap: (type: string, label: string) => void;
+}) {
+  const [ type, setType ] = React.useState('alt');
+  const [ label, setLabel ] = React.useState('');
+  return (
+    <div className="us-wrap-bar"
+      onClick={(event) => event.stopPropagation()}>
+      <span>Encadrer ({props.count})</span>
+      <select value={type} aria-label="Type de bloc"
+        onChange={(event) => setType(event.target.value)}>
+        {WRAP_CHOICES.map(([ value, name ]) =>
+          <option key={value} value={value}>{name}</option>)}
+      </select>
+      <input value={label} placeholder="libellé (condition)"
+        aria-label="Libellé du bloc"
+        onChange={(event) => setLabel(event.target.value)} />
+      <button type="button" disabled={!props.canWrap}
+        title={props.canWrap
+          ? 'Encadrer la sélection'
+          : 'Sélection non continue ou de niveaux différents'}
+        onClick={() => props.onWrap(type, label)}>Encadrer</button>
+      {!props.canWrap
+        && <span className="us-wrap-warn">non contiguë</span>}
+    </div>
+  );
+}
+
+/** Boutons de déplacement près de l'élément sélectionné (contrat :
+ * comportements.deplacement). Le survol affiche la ligne de repère
+ * à l'endroit d'arrivée. */
+function MoveControls(props: {
+  x: number;
+  y: number;
+  canUp: boolean;
+  canDown: boolean;
+  onMove: (direction: -1 | 1) => void;
+  onHover: (direction: -1 | 1 | null) => void;
+}) {
+  const button = (direction: -1 | 1, glyph: string, label: string,
+    enabled: boolean) => (
+    <button type="button" aria-label={label} disabled={!enabled}
+      onMouseEnter={() => props.onHover(direction)}
+      onMouseLeave={() => props.onHover(null)}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onMove(direction);
+      }}>{glyph}</button>
+  );
+  return (
+    <div className="us-move-controls"
+      style={{ left: props.x, top: props.y }}>
+      {button(-1, '▲', 'Monter', props.canUp)}
+      {button(1, '▼', 'Descendre', props.canDown)}
+    </div>
+  );
+}
+
+function PropertyWindow(props: {
+  item: Item;
+  participants: Participant[];
+  declared: boolean;
+  readOnly: boolean;
+  x: number;
+  y: number;
+  textEditor: TextEditorDelegate | undefined;
+  onApply: (id: string, patch: UpdatePatch) => void;
+  onDescription: (id: string, value: string) => void;
+  onUnwrap: (blockId: string) => void;
+  onAddBranch: (blockId: string) => void;
+  onRemoveBranch: (blockId: string, branchIndex: number) => void;
+  onClose: () => void;
+}) {
+  const { item, readOnly } = props;
+  const apply = (patch: UpdatePatch) => {
+    if (!readOnly) {
+      props.onApply(item.id, patch);
+    }
+  };
+  const participantIds = new Set(
+    props.participants.map((participant) => participant.id));
+  const participantOptions = props.participants.map((participant) => (
+    <option key={participant.id} value={participant.id}>
+      {participant.label === participant.id
+        ? participant.id
+        : `${ participant.label } (${ participant.id })`}
+    </option>
+  ));
+
+  let fields: React.ReactNode;
+  let hint: string | null = null;
+
+  if (item.kind === 'message') {
+    // émetteur / destinataire : seuls les participants existants
+    // sont proposés — un participant inexistant est refusé ici
+    fields = (
+      <>
+        <Field label="Émetteur">
+          <select value={item.from} disabled={readOnly}
+            onChange={(event) => apply({ from: event.target.value })}>
+            {participantOptions}
+          </select>
+        </Field>
+        <Field label="Destinataire">
+          <select value={item.to} disabled={readOnly}
+            onChange={(event) => apply({ to: event.target.value })}>
+            {participantOptions}
+          </select>
+        </Field>
+        <Field label="Type de flèche">
+          <select value={item.arrow} disabled={readOnly}
+            onChange={(event) =>
+              apply({ arrow: event.target.value as ArrowKind })}>
+            {ARROWS.map((arrow) =>
+              <option key={arrow} value={arrow}>{arrow}</option>)}
+          </select>
+        </Field>
+        <Field label="Libellé court">
+          <input value={item.label} readOnly={readOnly}
+            onChange={(event) => apply({ label: event.target.value })} />
+        </Field>
+      </>
+    );
+  } else if (item.kind === 'note') {
+    fields = (
+      <>
+        <Field label="Position">
+          <select value={item.position} disabled={readOnly}
+            onChange={(event) => apply({
+              position: event.target.value as 'left' | 'right' | 'over'
+            })}>
+            <option value="left">à gauche de</option>
+            <option value="right">à droite de</option>
+            <option value="over">sur</option>
+          </select>
+        </Field>
+        <NoteParticipantsField item={item} known={participantIds}
+          readOnly={readOnly} onApply={props.onApply} />
+        <Field label="Texte">
+          <input value={item.text} readOnly={readOnly}
+            onChange={(event) => apply({ text: event.target.value })} />
+        </Field>
+      </>
+    );
+  } else if (item.kind === 'block') {
+    const multi = item.branches.length > 1;
+    fields = (
+      <>
+        <Field label="Type">
+          <select value={item.type} disabled={readOnly}
+            onChange={(event) => apply({ type: event.target.value })}>
+            {BLOCK_TYPE_CHOICES.map((type) => (
+              <option key={type} value={type}
+                disabled={multi
+                  && ![ 'alt', 'par', 'critical' ].includes(type)}>
+                {type}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {item.branches.map((branch, index) => (
+          <Field key={index}
+            label={index === 0
+              ? 'Libellé'
+              : `Branche ${ index + 1 }`}>
+            <span className="us-branch-row">
+              <input value={branch.label} readOnly={readOnly}
+                onChange={(event) => {
+                  const branches: Array<{ label?: string } | undefined> =
+                    item.branches.map(() => undefined);
+                  branches[index] = { label: event.target.value };
+                  apply({ branches });
+                }} />
+              {index > 0 && !readOnly && (
+                <button type="button"
+                  title="Retirer la branche (son contenu remonte)"
+                  aria-label={`Retirer la branche ${ index + 1 }`}
+                  onClick={() =>
+                    props.onRemoveBranch(item.id, index)}>✕</button>
+              )}
+            </span>
+          </Field>
+        ))}
+        {!readOnly && (
+          <div className="us-block-actions">
+            <button type="button" className="us-block-action"
+              disabled={![ 'alt', 'par', 'critical' ]
+                .includes(item.type)}
+              title="Ajoute un else / and / option vide"
+              onClick={() => props.onAddBranch(item.id)}>
+              Ajouter une branche</button>
+            <button type="button" className="us-block-action"
+              title="Retire le cadre, garde le contenu"
+              onClick={() => props.onUnwrap(item.id)}>
+              Retirer le cadre</button>
+          </div>
+        )}
+      </>
+    );
+  } else {
+    const editable = props.declared && !readOnly;
+    if (!props.declared) {
+      hint = 'Participant implicite : déclarez-le dans le texte pour '
+        + 'modifier son type ou son libellé.';
+    }
+    fields = (
+      <>
+        <Field label="Identifiant (alias)">
+          <input value={item.id} readOnly disabled />
+        </Field>
+        <Field label="Type">
+          <select value={item.type} disabled={!editable}
+            onChange={(event) => apply({ type: event.target.value })}>
+            <option value="participant">participant</option>
+            <option value="actor">acteur</option>
+          </select>
+        </Field>
+        <Field label="Libellé">
+          <input value={item.label} readOnly={!editable}
+            onChange={(event) => apply({ label: event.target.value })} />
+        </Field>
+      </>
+    );
+  }
+
+  return (
+    <div className="urban-sequence-props" role="dialog"
+      aria-label={`Propriétés — ${ KIND_LABEL[item.kind] }`}
+      style={{ left: props.x, top: props.y }}>
+      <header>
+        <span>{KIND_LABEL[item.kind]} <code>{item.id}</code></span>
+        <button type="button" className="us-close" aria-label="Fermer"
+          onClick={props.onClose}>✕</button>
+      </header>
+      {fields}
+      <DescriptionSection
+        item={item}
+        delegate={props.textEditor}
+        readOnly={readOnly}
+        onChange={props.onDescription}
+      />
+      {hint !== null && <div className="us-hint">{hint}</div>}
+      {readOnly && <div className="us-hint">Lecture seule.</div>}
+    </div>
+  );
+}
+
+function View(props: {
+  state: DiagramState;
+  mode: 'diagram' | 'source';
+  sourceText: string;
+  sourceError: SourceError | null;
+  readOnly: boolean;
+  propsWindow: PropsWindowState | null;
+  windowItem: Item | null;
+  participants: Participant[];
+  declared: boolean;
+  textEditor: TextEditorDelegate | undefined;
+  moveControls: {
+    x: number; y: number; canUp: boolean; canDown: boolean;
+  } | null;
+  moveHint: number | null;
+  wrapBar: { count: number; canWrap: boolean } | null;
+  toolbox: {
+    canWrapSelection: boolean;
+    autonumberOn: boolean;
+  } | null;
+  insertHint: string | null;
+  onSourceChange: (value: string) => void;
+  onDescription: (id: string, value: string) => void;
+  onMove: (direction: -1 | 1) => void;
+  onMoveHover: (direction: -1 | 1 | null) => void;
+  onWrap: (type: string, label: string) => void;
+  onToolbox: (action: 'participant' | 'actor' | 'message'
+    | 'reply' | 'note' | 'block' | 'autonumber') => void;
+  onUnwrap: (blockId: string) => void;
+  onAddBranch: (blockId: string) => void;
+  onRemoveBranch: (blockId: string, branchIndex: number) => void;
+  onDiagramClick: (event: React.MouseEvent<HTMLDivElement>) => void;
+  onDiagramKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+  onApply: (id: string, patch: UpdatePatch) => void;
+  onCloseWindow: () => void;
+}) {
+  if (props.mode === 'source') {
+    return (
+      <div className="urban-sequence-source">
+        <textarea
+          value={props.sourceText}
+          readOnly={props.readOnly}
+          spellCheck={false}
+          aria-label="Texte Mermaid du diagramme"
+          onChange={(event) => props.onSourceChange(event.target.value)}
+        />
+        {props.sourceError !== null
+          && <ErrorBanner error={props.sourceError} />}
+      </div>
+    );
+  }
+  const { state } = props;
   if (state.kind === 'error') {
     return (
       <div className="urban-sequence-error" role="alert">
@@ -79,17 +878,76 @@ function View({ state }: { state: ViewState }) {
       </div>
     );
   }
-  if (state.kind === 'loaded') {
+  if (state.kind === 'diagram') {
     return (
-      <div className="urban-sequence-status">
-        <strong>&lt;urban-sequence&gt;</strong>
-        <span>
-          Diagramme de séquence chargé — {state.participants}
-          {' '}participant{state.participants > 1 ? 's' : ''},
-          {' '}{state.items} élément{state.items > 1 ? 's' : ''}.
-          Le dessin arrive avec le ticket «&nbsp;Rendu SVG
-          maison&nbsp;».
-        </span>
+      <div className="urban-sequence-diagram-wrap" tabIndex={0}
+        onKeyDown={props.onDiagramKeyDown}>
+        {props.sourceError !== null
+          && <ErrorBanner error={props.sourceError} />}
+        <div className="urban-sequence-diagram-zone"
+          style={{ position: 'relative' }}
+          onClick={props.onDiagramClick}>
+          <div
+            className="urban-sequence-diagram"
+            dangerouslySetInnerHTML={{ __html: state.svg }}
+          />
+          {props.moveControls !== null && (
+            <MoveControls
+              x={props.moveControls.x}
+              y={props.moveControls.y}
+              canUp={props.moveControls.canUp}
+              canDown={props.moveControls.canDown}
+              onMove={props.onMove}
+              onHover={props.onMoveHover}
+            />
+          )}
+          {props.moveHint !== null && (
+            <div className="us-move-hint"
+              style={{ top: props.moveHint }} />
+          )}
+          {props.wrapBar !== null && (
+            <WrapBar
+              count={props.wrapBar.count}
+              canWrap={props.wrapBar.canWrap}
+              onWrap={props.onWrap}
+            />
+          )}
+          {props.toolbox !== null && (
+            <Toolbox
+              canWrapSelection={props.toolbox.canWrapSelection}
+              autonumberOn={props.toolbox.autonumberOn}
+              onAction={props.onToolbox}
+            />
+          )}
+          {props.insertHint !== null && (
+            <div className="us-insert-hint">{props.insertHint}</div>
+          )}
+          {props.propsWindow !== null && props.windowItem !== null && (
+            <PropertyWindow
+              item={props.windowItem}
+              participants={props.participants}
+              declared={props.declared}
+              readOnly={props.readOnly}
+              x={props.propsWindow.x}
+              y={props.propsWindow.y}
+              textEditor={props.textEditor}
+              onApply={props.onApply}
+              onDescription={props.onDescription}
+              onUnwrap={props.onUnwrap}
+              onAddBranch={props.onAddBranch}
+              onRemoveBranch={props.onRemoveBranch}
+              onClose={props.onCloseWindow}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (state.kind === 'empty-diagram') {
+    return (
+      <div className="urban-sequence-empty">
+        Diagramme vide — ajoutez des participants et des messages au
+        texte Mermaid (<code>setSource</code> ou vue source).
       </div>
     );
   }
@@ -97,31 +955,55 @@ function View({ state }: { state: ViewState }) {
     <div className="urban-sequence-waiting">
       <strong>&lt;urban-sequence&gt;</strong>
       <span>
-        Éditeur de diagrammes de séquence — squelette en place, le
-        dessin du diagramme arrive avec le ticket «&nbsp;Rendu SVG
-        maison&nbsp;».
+        Éditeur de diagrammes de séquence — chargez un diagramme avec
+        <code> setSource(&#123; mermaid &#125;)</code>.
       </span>
     </div>
   );
 }
 
+const measure = createMeasurer();
+
 /**
  * `<urban-sequence>` — éditeur de diagrammes de séquence stockés en
  * Mermaid pur (`.mmd`) plus une annexe `.extend.yaml`.
  *
- * La surface publique est figée par `docs/contrat.yaml`. À ce stade :
+ * La surface publique est figée par `docs/contrat.yaml`. En place :
  * `setSource` / `getSource` / `getModel` (réécriture sans perte),
- * `update(id, patch)` limité au libellé, au texte d'une note et à
- * l'annexe ; le rendu du diagramme arrive avec le ticket « Rendu SVG
- * maison ».
+ * `update(id, patch)`, le dessin SVG maison (`getDiagramSvg`,
+ * `data-item-id` sur chaque élément), la vue source
+ * (`view="diagram|source"`) et la sélection : clic (simple,
+ * Ctrl/Cmd, Maj pour une plage, Échap pour désélectionner),
+ * événement annulable `urban-sequence-select` (`items`, `apply`),
+ * `select(ids)` / `getSelection()`, petite fenêtre de propriétés
+ * intégrée (l'hôte l'empêche par `preventDefault()` et affiche son
+ * propre composant).
  */
 export class UrbanSequenceElement extends HTMLElement {
+  static readonly observedAttributes = [ 'view', 'readonly', 'toolbox' ];
+
   #container: HTMLDivElement;
   #root: Root | null = null;
-  #state: ViewState = { kind: 'empty' };
+  #state: DiagramState = { kind: 'empty' };
   #doc: SequenceDocument | null = null;
   #rawMermaid = '';
   #rawExtend: SequenceExtend = emptyExtend();
+  /** Texte de la vue source, possiblement invalide, jamais perdu. */
+  #pendingSource: string | null = null;
+  #sourceError: SourceError | null = null;
+  #applyTimer: ReturnType<typeof setTimeout> | null = null;
+  #emittedOrphans = new Set<string>();
+  #selection: string[] = [];
+  #anchor: string | null = null;
+  #propsWindow: PropsWindowState | null = null;
+  #lastLayout: Layout | null = null;
+  #delegates: UrbanSequenceDelegates = {};
+  #moveHint: number | null = null;
+  #pendingInsert: {
+    arrow: ArrowKind;
+    step: 'from' | 'to';
+    from?: string;
+  } | null = null;
 
   constructor() {
     super();
@@ -141,8 +1023,103 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#render();
   }
 
+  attributeChangedCallback(
+    name: string,
+    oldValue: string | null,
+    newValue: string | null
+  ): void {
+    if (oldValue === newValue) {
+      return;
+    }
+    if (name === 'view' && this.view === 'diagram') {
+      // retour au dessin : appliquer tout de suite le texte en cours
+      this.#flushApply();
+    }
+    this.#render();
+  }
+
+  #windowItem(): Item | null {
+    if (this.#propsWindow === null || this.#doc === null) {
+      return null;
+    }
+    const model = this.#doc.getModel();
+    const id = this.#propsWindow.id;
+    return model.items.find((item) => item.id === id)
+      ?? model.participants.find((participant) => participant.id === id)
+      ?? null;
+  }
+
   #render(): void {
-    this.#root?.render(<View state={this.#state} />);
+    const mode = this.view;
+    this.#container.classList.toggle('us-mode-source', mode === 'source');
+    this.#container.classList.toggle('us-has-diagram',
+      mode === 'diagram' && this.#state.kind === 'diagram');
+    const windowItem = this.#windowItem();
+    const model = this.#doc?.getModel() ?? null;
+    this.#root?.render(
+      <View
+        state={this.#state}
+        mode={mode}
+        sourceText={this.#sourceText()}
+        sourceError={this.#sourceError}
+        readOnly={this.readonly}
+        propsWindow={windowItem === null ? null : this.#propsWindow}
+        windowItem={windowItem}
+        participants={model?.participants ?? []}
+        declared={windowItem !== null && this.#doc !== null
+          && (windowItem.kind !== 'participant'
+            || this.#doc.isDeclaredParticipant(windowItem.id))}
+        textEditor={this.#delegates.textEditor}
+        moveControls={this.#moveControls()}
+        moveHint={this.#moveHint}
+        wrapBar={this.#wrapBar()}
+        toolbox={this.#doc !== null && !this.readonly
+          && this.toolbox === 'default'
+          ? {
+            canWrapSelection: this.#selection.length > 0
+              && this.#doc.canWrap(this.#selection),
+            autonumberOn: this.getModel().autonumber !== false
+          }
+          : null}
+        insertHint={this.#pendingInsert === null
+          ? null
+          : (this.#pendingInsert.step === 'from'
+            ? 'Cliquez l\u2019émetteur (ligne de vie) — Échap pour annuler'
+            : 'Cliquez le destinataire — Échap pour annuler')}
+        onSourceChange={(value) => this.#onSourceChange(value)}
+        onDescription={(id, value) => this.#setDescription(id, value)}
+        onWrap={(type, label) => this.wrap(this.#selection, type, label)}
+        onToolbox={(action) => this.#toolboxAction(action)}
+        onUnwrap={(blockId) => this.unwrap(blockId)}
+        onAddBranch={(blockId) => this.addBranch(blockId, '')}
+        onRemoveBranch={(blockId, branchIndex) =>
+          this.#removeBranch(blockId, branchIndex)}
+        onMove={(direction) => this.#moveSelected(direction)}
+        onMoveHover={(direction) => {
+          this.#moveHint = direction === null
+            ? null
+            : this.#hintFor(this.#selection[0], direction);
+          this.#render();
+        }}
+        onDiagramClick={(event) => this.#onDiagramClick(event)}
+        onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
+        onApply={(id, patch) => this.update(id, patch)}
+        onCloseWindow={() => {
+          this.#propsWindow = null;
+          this.#render();
+        }}
+      />
+    );
+  }
+
+  #sourceText(): string {
+    if (this.#pendingSource !== null) {
+      return this.#pendingSource;
+    }
+    if (this.#doc !== null) {
+      return this.#doc.write();
+    }
+    return this.#rawMermaid;
   }
 
   #emitError(detail: ErrorDetail): void {
@@ -151,6 +1128,872 @@ export class UrbanSequenceElement extends HTMLElement {
       bubbles: true,
       composed: true
     }));
+  }
+
+  #emitChange(): void {
+    if (this.#doc === null) {
+      return;
+    }
+    this.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
+      detail: this.#doc.getSource(),
+      bubbles: true,
+      composed: true
+    }));
+  }
+
+  /** Avertissements d'un parse réussi + orphelins nouveaux. */
+  #emitWarnings(parsed: ParseSuccess): void {
+    for (const warning of parsed.warnings) {
+      this.#emitError({
+        code: warning.code,
+        message: warning.message,
+        line: warning.line,
+        id: warning.id
+      });
+    }
+    if (this.#doc === null) {
+      return;
+    }
+    for (const orphan of this.#doc.orphans()) {
+      if (!this.#emittedOrphans.has(orphan.id)) {
+        this.#emittedOrphans.add(orphan.id);
+        this.#emitError({
+          code: 'ORPHAN_ITEM',
+          message: orphan.message,
+          id: orphan.id
+        });
+      }
+    }
+  }
+
+  /** Reconstruit le dessin ; `recompute` false réutilise la mise en
+   * page (changement de sélection seul). */
+  #refreshDiagram(recompute = true): void {
+    if (this.#doc === null) {
+      return;
+    }
+    if (recompute || this.#lastLayout === null) {
+      this.#lastLayout = layoutDiagram(
+        this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+    }
+    this.#state = this.#lastLayout === null
+      ? { kind: 'empty-diagram' }
+      : {
+        kind: 'diagram',
+        svg: renderSvg(this.#lastLayout, livePalette(),
+          new Set(this.#selection))
+      };
+    this.#render();
+  }
+
+  // ---------------------------------------------------- déplacement
+
+  /** Position de la forme d'un item dans la mise en page. */
+  #shapeAnchor(id: string): { x: number; y: number } | null {
+    const layout = this.#lastLayout;
+    if (layout === null) {
+      return null;
+    }
+    const message = layout.messages.find((shape) => shape.id === id);
+    if (message !== undefined) {
+      return {
+        x: Math.min(message.fromX, message.toX),
+        y: message.y
+      };
+    }
+    const note = layout.notes.find((shape) => shape.id === id);
+    if (note !== undefined) {
+      return { x: note.x, y: note.y };
+    }
+    const block = layout.blocks.find((shape) => shape.id === id);
+    if (block !== undefined) {
+      return { x: block.x, y: block.y };
+    }
+    return null;
+  }
+
+  /** Boutons ▲ ▼ : visibles pour une sélection simple déplaçable. */
+  #moveControls(): {
+    x: number; y: number; canUp: boolean; canDown: boolean;
+  } | null {
+    if (this.#doc === null || this.readonly
+      || this.#selection.length !== 1) {
+      return null;
+    }
+    const id = this.#selection[0];
+    const anchor = this.#shapeAnchor(id);
+    if (anchor === null) {
+      return null; // participant ou introuvable
+    }
+    return {
+      x: Math.max(2, anchor.x - 30),
+      y: Math.max(2, anchor.y - 12),
+      canUp: this.#doc.planMove(id, -1) !== null,
+      canDown: this.#doc.planMove(id, 1) !== null
+    };
+  }
+
+  /** Ordonnée (dans le dessin) où l'élément atterrirait. */
+  #hintFor(id: string | undefined, direction: -1 | 1): number | null {
+    if (id === undefined || this.#doc === null
+      || this.#lastLayout === null) {
+      return null;
+    }
+    const plan = this.#doc.planMove(id, direction);
+    if (plan === null) {
+      return null;
+    }
+    const layout = this.#lastLayout;
+    if (plan.kind === 'swap') {
+      return this.#shapeAnchor(plan.refId)?.y ?? null;
+    }
+    const block = layout.blocks.find((shape) => shape.id === plan.refId);
+    if (block === undefined) {
+      return null;
+    }
+    if (plan.kind === 'exit') {
+      return direction === -1 ? block.y - 3 : block.y + block.h + 3;
+    }
+    if (plan.kind === 'enter') {
+      return direction === -1 ? block.y + block.h - 6 : block.y + 24;
+    }
+    // branch : fin de la branche cible en montant, début en
+    // descendant — les séparateurs encadrent les branches
+    const target = plan.branchIndex as number;
+    if (direction === -1) {
+      const separator = block.separators[target];
+      return separator !== undefined
+        ? separator.y - 4
+        : block.y + block.h - 6;
+    }
+    const separator = block.separators[target - 1];
+    return separator !== undefined
+      ? separator.y + 20
+      : block.y + 24;
+  }
+
+  /** Déplace la sélection simple (boutons et flèches clavier). */
+  #moveSelected(direction: -1 | 1): void {
+    if (this.#selection.length !== 1) {
+      return;
+    }
+    this.#moveHint = null;
+    if (direction === -1) {
+      this.moveUp(this.#selection[0]);
+    } else {
+      this.moveDown(this.#selection[0]);
+    }
+  }
+
+  #moveItem(id: string, direction: -1 | 1): void {
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY',
+        'déplacement demandé alors que readonly',
+        { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    if (this.#doc === null) {
+      const error = new UrbanSequenceError(
+        'UNKNOWN_ID',
+        `aucun diagramme chargé : « ${ id } » est inconnu`,
+        { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    try {
+      if (direction === -1) {
+        this.#doc.moveUp(id);
+      } else {
+        this.#doc.moveDown(id);
+      }
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code,
+          message: error.message,
+          id: error.id
+        });
+      }
+      throw error;
+    }
+    // l'élément reste sélectionné ; la numérotation suit le modèle
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#refreshDiagram();
+    this.#emitChange();
+  }
+
+  /** Monte l'élément d'un cran (contrat : moveUp). */
+  moveUp(id: string): void {
+    this.#moveItem(id, -1);
+  }
+
+  /** Descend l'élément d'un cran (contrat : moveDown). */
+  moveDown(id: string): void {
+    this.#moveItem(id, 1);
+  }
+
+  // ------------------------------------------- insertion / suppression
+
+  /**
+   * Importe un Mermaid écrit ailleurs (contrat : importMermaid) →
+   * `{ warnings }`. Différences avec setSource : l'annexe repart de
+   * zéro, les identifiants manquants sont écrits tout de suite (le
+   * diagramme importé est considéré comme modifié), et le résultat
+   * liste ce qui n'est pas éditable au dessin (lignes inconnues
+   * conservées). Un texte qui n'est pas un sequenceDiagram lève
+   * `NOT_SEQUENCE` sans remplacer le diagramme courant.
+   */
+  importMermaid(text: string): {
+    warnings: Array<{ message: string; code?: string; line?: number }>;
+  } {
+    // valable aussi sur un élément vierge : seul readonly bloque
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY', 'import demandé alors que readonly');
+      this.#emitError({ code: error.code, message: error.message });
+      throw error;
+    }
+    const parsed = parseSequence(text);
+    if (!parsed.ok) {
+      const error = new UrbanSequenceError(
+        parsed.error.code, parsed.error.message,
+        { line: parsed.error.line });
+      this.#emitError({
+        code: parsed.error.code,
+        message: parsed.error.message,
+        line: parsed.error.line
+      });
+      throw error;
+    }
+    const doc = new SequenceDocument(parsed, emptyExtend());
+    doc.touch(); // les identifiants manquants s'écrivent tout de suite
+    this.#doc = doc;
+    this.#rawMermaid = text;
+    this.#rawExtend = emptyExtend();
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#emittedOrphans = new Set();
+    this.#selection = [];
+    this.#anchor = null;
+    this.#propsWindow = null;
+    this.#refreshDiagram();
+    this.#emitWarnings(parsed);
+    this.#emitChange();
+
+    const warnings: Array<{
+      message: string; code?: string; line?: number;
+    }> = parsed.warnings.map((warning) => ({
+      message: warning.message,
+      code: warning.code,
+      line: warning.line
+    }));
+    const collectUnknown = (rows: ReturnType<
+      SequenceDocument['getRenderModel']>['rows']) => {
+      for (const row of rows) {
+        if (row.kind === 'unknown') {
+          warnings.push({
+            message: 'ligne conservée telle quelle, non éditable au '
+              + `dessin : « ${ row.text } »`
+          });
+        } else if (row.kind === 'block') {
+          for (const branch of row.branches) {
+            collectUnknown(branch.rows);
+          }
+        }
+      }
+    };
+    collectUnknown(doc.getRenderModel().rows);
+    return { warnings };
+  }
+
+  /**
+   * Convertit un diagramme de séquence PlantUML en Mermaid puis le
+   * charge (contrat : importPlantUml) → `{ warnings }` — les
+   * avertissements PLANTUML_UNSUPPORTED (ligne, motif) suivis de
+   * ceux de l'import Mermaid. `PLANTUML_PARSE_ERROR` : le diagramme
+   * courant n'est pas remplacé.
+   */
+  importPlantUml(text: string): {
+    warnings: Array<{ message: string; code?: string; line?: number }>;
+  } {
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY', 'import demandé alors que readonly');
+      this.#emitError({ code: error.code, message: error.message });
+      throw error;
+    }
+    let converted: ReturnType<typeof fromPlantUml>;
+    try {
+      converted = fromPlantUml(text);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code,
+          message: error.message,
+          line: error.line
+        });
+      }
+      throw error;
+    }
+    for (const warning of converted.warnings) {
+      this.#emitError({
+        code: warning.code,
+        message: warning.message,
+        line: warning.line
+      });
+    }
+    const result = this.importMermaid(converted.mermaid);
+    return {
+      warnings: [ ...converted.warnings, ...result.warnings ]
+    };
+  }
+
+  /** → le Mermaid courant (contrat : exportMermaid) ;
+   * `withIds: false` retire les commentaires « %% @id ». */
+  exportMermaid(options: { withIds?: boolean } = {}): string {
+    if (this.#doc === null) {
+      return this.#rawMermaid;
+    }
+    return this.#doc.exportMermaid(options.withIds ?? true);
+  }
+
+  /** Active, règle ou retire la numérotation automatique (contrat :
+   * setAutonumber) : false | true | { start, step }. */
+  setAutonumber(value: false | true | { start: number; step: number }):
+  void {
+    const doc = this.#guardWrite();
+    doc.setAutonumber(value);
+    this.#afterStructuralChange();
+  }
+
+  /** Insère une déclaration de participant (contrat). */
+  insertParticipant(options: {
+    id: string;
+    label?: string;
+    type?: 'participant' | 'actor';
+    index?: number;
+  }): void {
+    const doc = this.#guardWrite(options?.id);
+    doc.insertParticipant(options);
+    this.#afterStructuralChange();
+    this.#applySelection([ options.id ], { emit: true });
+  }
+
+  /** Insère un message (contrat) — after = id, sinon à la fin. */
+  insertMessage(options: {
+    from: string;
+    to: string;
+    label?: string;
+    arrow?: ArrowKind;
+    after?: string;
+  }): void {
+    const doc = this.#guardWrite();
+    let id: string;
+    try {
+      id = doc.insertMessage(options);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: error.id
+        });
+      }
+      throw error;
+    }
+    this.#afterStructuralChange();
+    this.#applySelection([ id ], { emit: true });
+  }
+
+  /** Insère une note (contrat). */
+  insertNote(options: {
+    position: 'left' | 'right' | 'over';
+    participants: string[];
+    text?: string;
+    after?: string;
+  }): void {
+    const doc = this.#guardWrite();
+    let id: string;
+    try {
+      id = doc.insertNote(options);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: error.id
+        });
+      }
+      throw error;
+    }
+    this.#afterStructuralChange();
+    this.#applySelection([ id ], { emit: true });
+  }
+
+  /** Supprime des éléments (contrat : remove). Un participant part
+   * avec ses messages et notes — la boîte à outils demande
+   * confirmation avant. ATTENTION : sans argument, c'est le
+   * remove() du DOM (l'élément se détache de la page), car
+   * <urban-sequence> est un HTMLElement. */
+  remove(ids?: string[]): void {
+    if (ids === undefined) {
+      super.remove();
+      return;
+    }
+    const doc = this.#guardWrite(ids[0]);
+    try {
+      doc.remove([ ...ids ]);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: error.id
+        });
+      }
+      throw error;
+    }
+    this.#propsWindow = null;
+    this.#anchor = null;
+    this.#afterStructuralChange();
+    const known = this.#modelIds();
+    this.#applySelection(
+      this.#selection.filter((id) => known.has(id)), { emit: false });
+  }
+
+  /** Après le dernier élément sélectionné, sinon à la fin. */
+  #insertAfterId(): string | undefined {
+    const last = this.#selection[this.#selection.length - 1];
+    if (last === undefined || this.#doc === null) {
+      return undefined;
+    }
+    // un participant n'est pas un point d'insertion
+    const model = this.getModel();
+    return model.items.some((item) => item.id === last)
+      ? last
+      : undefined;
+  }
+
+  /** Prochain alias libre pour la boîte à outils (P1, P2…). */
+  #freeAlias(prefix: string): string {
+    const known = this.#modelIds();
+    for (let i = 1; ; i++) {
+      const candidate = `${ prefix }${ i }`;
+      if (!known.has(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  #toolboxAction(action: 'participant' | 'actor' | 'message'
+    | 'reply' | 'note' | 'block' | 'autonumber'): void {
+    if (this.#doc === null || this.readonly) {
+      return;
+    }
+    if (action === 'autonumber') {
+      this.setAutonumber(this.getModel().autonumber === false);
+      return;
+    }
+    if (action === 'participant' || action === 'actor') {
+      const alias = this.#freeAlias('P');
+      this.insertParticipant({
+        id: alias,
+        label: (action === 'actor' ? 'Acteur ' : 'Participant ')
+          + alias.slice(1),
+        type: action === 'actor' ? 'actor' : 'participant'
+      });
+      return;
+    }
+    if (action === 'message' || action === 'reply') {
+      if (this.getModel().participants.length === 0) {
+        return;
+      }
+      this.#pendingInsert = {
+        arrow: action === 'reply' ? 'dotted-arrow' : 'solid-arrow',
+        step: 'from'
+      };
+      this.#render();
+      return;
+    }
+    if (action === 'note') {
+      const model = this.getModel();
+      if (model.participants.length === 0) {
+        return;
+      }
+      const selected = this.getSelection()
+        .find((item) => item.kind === 'message');
+      const target = selected !== undefined && selected.kind === 'message'
+        ? selected.from
+        : model.participants[0].id;
+      this.insertNote({
+        position: 'over',
+        participants: [ target ],
+        text: 'note',
+        after: this.#insertAfterId()
+      });
+      return;
+    }
+    // bloc : encadre la sélection courante
+    if (this.#selection.length > 0
+      && this.#doc.canWrap(this.#selection)) {
+      this.wrap(this.#selection, 'alt', '');
+    }
+  }
+
+  /** Le participant visé par un clic (boîte, bonhomme ou ligne de
+   * vie), pour le flux d'insertion de message. */
+  #participantFromTarget(target: Element): string | null {
+    const lifeline = target.closest('[data-participant]');
+    if (lifeline !== null) {
+      return lifeline.getAttribute('data-participant');
+    }
+    const group = target.closest('g[data-item-id]');
+    if (group === null || this.#doc === null) {
+      return null;
+    }
+    const id = group.getAttribute('data-item-id') as string;
+    return this.getModel().participants
+      .some((participant) => participant.id === id)
+      ? id
+      : null;
+  }
+
+  // ---------------------------------------------------- encadrement
+
+  /** Barre « Encadrer » : sélection non vide d'items en vue dessin. */
+  #wrapBar(): { count: number; canWrap: boolean } | null {
+    if (this.#doc === null || this.readonly
+      || this.#selection.length === 0) {
+      return null;
+    }
+    return {
+      count: this.#selection.length,
+      canWrap: this.#doc.canWrap(this.#selection)
+    };
+  }
+
+  #guardWrite(id?: string): SequenceDocument {
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY', 'modification demandée alors que readonly',
+        { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    if (this.#doc === null) {
+      const error = new UrbanSequenceError(
+        'UNKNOWN_ID', 'aucun diagramme chargé', { id });
+      this.#emitError({ code: error.code, message: error.message, id });
+      throw error;
+    }
+    return this.#doc;
+  }
+
+  #afterStructuralChange(): void {
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#refreshDiagram();
+    this.#emitChange();
+  }
+
+  /** Encadre une sélection continue dans un bloc (contrat : wrap). */
+  wrap(ids: string[], type: string, label?: string): void {
+    const doc = this.#guardWrite(ids[0]);
+    let blockId: string;
+    try {
+      blockId = doc.wrap([ ...ids ], type, label ?? '').idTag.id;
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({ code: error.code, message: error.message });
+      }
+      throw error;
+    }
+    // le bloc créé devient la sélection (sa fenêtre édite le libellé)
+    this.#selection = [ blockId ];
+    this.#anchor = blockId;
+    this.#propsWindow = null;
+    this.#afterStructuralChange();
+  }
+
+  /** Retire le cadre, garde le contenu (contrat : unwrap). */
+  unwrap(blockId: string): void {
+    const doc = this.#guardWrite(blockId);
+    try {
+      doc.unwrap(blockId);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: blockId
+        });
+      }
+      throw error;
+    }
+    this.#selection = this.#selection
+      .filter((entry) => entry !== blockId);
+    if (this.#propsWindow?.id === blockId) {
+      this.#propsWindow = null;
+    }
+    this.#afterStructuralChange();
+  }
+
+  /** Ajoute un else / and / option (contrat : addBranch). */
+  addBranch(blockId: string, label = ''): void {
+    const doc = this.#guardWrite(blockId);
+    try {
+      doc.addBranch(blockId, label);
+    } catch (error) {
+      if (error instanceof UrbanSequenceError) {
+        this.#emitError({
+          code: error.code, message: error.message, id: blockId
+        });
+      }
+      throw error;
+    }
+    this.#afterStructuralChange();
+  }
+
+  /** Retrait d'une branche (fenêtre) : contenu vers la précédente. */
+  #removeBranch(blockId: string, branchIndex: number): void {
+    const doc = this.#guardWrite(blockId);
+    doc.removeBranch(blockId, branchIndex);
+    this.#afterStructuralChange();
+  }
+
+  // ------------------------------------------------------ sélection
+
+  #modelIds(): Set<string> {
+    const model = this.getModel();
+    const ids = new Set(model.items.map((item) => item.id));
+    for (const participant of model.participants) {
+      ids.add(participant.id);
+    }
+    return ids;
+  }
+
+  #rangeBetween(fromId: string, toId: string): string[] | null {
+    const order = this.getModel().items.map((item) => item.id);
+    const start = order.indexOf(fromId);
+    const end = order.indexOf(toId);
+    if (start === -1 || end === -1) {
+      return null;
+    }
+    return order.slice(Math.min(start, end), Math.max(start, end) + 1);
+  }
+
+  /** Applique une sélection ; `emit` déclenche l'événement annulable
+   * du contrat, `windowAt` positionne la fenêtre intégrée. */
+  #applySelection(
+    ids: string[],
+    options: { emit: boolean; windowAt?: { x: number; y: number } }
+  ): void {
+    this.#selection = ids;
+    let showWindow = !options.emit;
+    if (options.emit) {
+      const detail: SelectDetail = {
+        items: this.getSelection(),
+        apply: (id, patch) => this.update(id, patch as UpdatePatch)
+      };
+      showWindow = this.dispatchEvent(new CustomEvent(SELECT_EVENT, {
+        detail,
+        cancelable: true,
+        bubbles: true,
+        composed: true
+      }));
+    }
+    if (ids.length !== 1) {
+      this.#propsWindow = null;
+    } else if (showWindow && options.windowAt !== undefined) {
+      this.#propsWindow = { id: ids[0], ...options.windowAt };
+    } else if (this.#propsWindow !== null
+      && this.#propsWindow.id !== ids[0]) {
+      this.#propsWindow = null;
+    }
+    this.#refreshDiagram(false);
+  }
+
+  #onDiagramClick(event: React.MouseEvent<HTMLDivElement>): void {
+    if (this.#doc === null) {
+      return;
+    }
+    const target = event.target as Element;
+    if (target.closest('.urban-sequence-props') !== null) {
+      return; // clic dans la fenêtre de propriétés
+    }
+    if (this.#pendingInsert !== null) {
+      const participant = this.#participantFromTarget(target);
+      if (participant === null) {
+        this.#pendingInsert = null; // clic dans le vide : annulation
+        this.#render();
+        return;
+      }
+      if (this.#pendingInsert.step === 'from') {
+        this.#pendingInsert = {
+          ...this.#pendingInsert,
+          step: 'to',
+          from: participant
+        };
+        this.#render();
+        return;
+      }
+      const { from, arrow } = this.#pendingInsert;
+      this.#pendingInsert = null;
+      this.insertMessage({
+        from: from as string,
+        to: participant,
+        label: 'message',
+        arrow,
+        after: this.#insertAfterId()
+      });
+      return;
+    }
+    const group = target.closest('g[data-item-id]');
+    if (group === null) {
+      // clic dans le vide : désélection (items vide)
+      this.#anchor = null;
+      this.#applySelection([], { emit: true });
+      return;
+    }
+    const wrap = event.currentTarget;
+    const rect = wrap.getBoundingClientRect();
+    const windowAt = {
+      x: Math.max(4, event.clientX - rect.left + 10),
+      y: Math.max(4, event.clientY - rect.top + 10)
+    };
+    const id = group.getAttribute('data-item-id') as string;
+    let next: string[];
+    if (event.ctrlKey || event.metaKey) {
+      next = this.#selection.includes(id)
+        ? this.#selection.filter((entry) => entry !== id)
+        : [ ...this.#selection, id ];
+      this.#anchor = id;
+    } else if (event.shiftKey && this.#anchor !== null) {
+      next = this.#rangeBetween(this.#anchor, id) ?? [ id ];
+    } else {
+      next = [ id ];
+      this.#anchor = id;
+    }
+    this.#applySelection(next, { emit: true, windowAt });
+  }
+
+  #onDiagramKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (this.#pendingInsert !== null) {
+        this.#pendingInsert = null;
+        this.#render();
+        return;
+      }
+      this.#anchor = null;
+      this.#applySelection([], { emit: true });
+      return;
+    }
+    if (event.key === 'Delete' && this.#selection.length > 0
+      && !this.readonly && this.#doc !== null) {
+      event.preventDefault();
+      const doc = this.#doc;
+      const participants = new Set(
+        this.getModel().participants.map((entry) => entry.id));
+      const linked = this.#selection
+        .filter((id) => participants.has(id))
+        .reduce((total, id) => total + doc.participantUsage(id), 0);
+      if (linked > 0 && !window.confirm(
+        `Supprimer aussi ${ linked } message(s) ou note(s) lié(s) `
+        + 'aux participants sélectionnés ?')) {
+        return;
+      }
+      this.remove([ ...this.#selection ]);
+      return;
+    }
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown')
+      && this.#selection.length === 1 && !this.readonly
+      && this.#doc !== null) {
+      const direction = event.key === 'ArrowUp' ? -1 as const : 1 as const;
+      if (this.#doc.planMove(this.#selection[0], direction) !== null) {
+        event.preventDefault();
+        this.#moveSelected(direction);
+      }
+    }
+  }
+
+  // --------------------------------------------------- vue source
+
+  #onSourceChange(value: string): void {
+    if (this.readonly) {
+      return;
+    }
+    this.#pendingSource = value;
+    if (this.#applyTimer !== null) {
+      clearTimeout(this.#applyTimer);
+    }
+    this.#applyTimer = setTimeout(
+      () => this.#applyPendingSource(), APPLY_DELAY_MS);
+    this.#render();
+  }
+
+  #flushApply(): void {
+    if (this.#applyTimer !== null) {
+      clearTimeout(this.#applyTimer);
+      this.#applyTimer = null;
+      this.#applyPendingSource();
+    }
+  }
+
+  #applyPendingSource(): void {
+    this.#applyTimer = null;
+    const text = this.#pendingSource;
+    if (text === null) {
+      return;
+    }
+    // inchangé : ne pas recharger (les identifiants générés restent)
+    if (this.#doc !== null && text === this.#doc.write()) {
+      this.#sourceError = null;
+      this.#render();
+      return;
+    }
+    const parsed = parseSequence(text);
+    if (!parsed.ok) {
+      // le texte reste dans la zone, le dernier dessin valide reste
+      this.#sourceError = {
+        code: parsed.error.code,
+        message: parsed.error.message,
+        line: parsed.error.line
+      };
+      this.#render();
+      this.#emitError({
+        code: parsed.error.code,
+        message: parsed.error.message,
+        line: parsed.error.line
+      });
+      return;
+    }
+    const extend = this.#doc !== null
+      ? this.#doc.getExtend()
+      : this.#rawExtend;
+    this.#doc = new SequenceDocument(parsed, extend);
+    this.#rawMermaid = text;
+    this.#sourceError = null;
+    this.#selection = this.#selection
+      .filter((id) => this.#modelIds().has(id));
+    this.#refreshDiagram();
+    this.#emitWarnings(parsed);
+    this.#emitChange();
+  }
+
+  // ------------------------------------------------------ contrat
+
+  /** Délégués facultatifs du contrat (textEditor…). */
+  get delegates(): UrbanSequenceDelegates {
+    return this.#delegates;
+  }
+
+  set delegates(value: UrbanSequenceDelegates) {
+    this.#delegates = value ?? {};
+    this.#render();
+  }
+
+  /** Écrit la description Markdown d'un item dans l'annexe ; vide,
+   * la clé est retirée (l'entrée disparaît si plus aucune clé). */
+  #setDescription(id: string, value: string): void {
+    this.update(id, {
+      extend: { description: value.trim() === '' ? null : value }
+    });
   }
 
   /** Propriété du contrat : readonly (reflétée sur l'attribut). */
@@ -162,12 +2005,30 @@ export class UrbanSequenceElement extends HTMLElement {
     this.toggleAttribute('readonly', value);
   }
 
+  /** Propriété du contrat : toolbox (default | none). */
+  get toolbox(): 'default' | 'none' {
+    return this.getAttribute('toolbox') === 'none' ? 'none' : 'default';
+  }
+
+  set toolbox(value: 'default' | 'none') {
+    this.setAttribute('toolbox', value === 'none' ? 'none' : 'default');
+  }
+
+  /** Propriété du contrat : view (diagram | source). */
+  get view(): 'diagram' | 'source' {
+    return this.getAttribute('view') === 'source' ? 'source' : 'diagram';
+  }
+
+  set view(value: 'diagram' | 'source') {
+    this.setAttribute('view', value === 'source' ? 'source' : 'diagram');
+  }
+
   /**
    * Charge le diagramme et son annexe (contrat : setSource).
    * `extend` : objet du contrat, ou texte YAML du fichier
    * `.extend.yaml` servi tel quel. Un Mermaid invalide n'est jamais
    * perdu : il est conservé, l'erreur est émise (`PARSE_ERROR` /
-   * `NOT_SEQUENCE`) et affichée.
+   * `NOT_SEQUENCE`) et affichée à la place du dessin.
    */
   setSource(source: {
     mermaid: string;
@@ -176,6 +2037,17 @@ export class UrbanSequenceElement extends HTMLElement {
     const extend = normalizeExtend(source.extend);
     this.#rawMermaid = source.mermaid;
     this.#rawExtend = extend;
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#emittedOrphans = new Set();
+    this.#selection = [];
+    this.#anchor = null;
+    this.#propsWindow = null;
+    this.#lastLayout = null;
+    if (this.#applyTimer !== null) {
+      clearTimeout(this.#applyTimer);
+      this.#applyTimer = null;
+    }
 
     const parsed = parseSequence(source.mermaid);
     if (!parsed.ok) {
@@ -196,32 +2068,8 @@ export class UrbanSequenceElement extends HTMLElement {
     }
 
     this.#doc = new SequenceDocument(parsed, extend);
-    const model = this.#doc.getModel();
-    this.#state = {
-      kind: 'loaded',
-      participants: model.participants.length,
-      items: model.items.length
-    };
-    this.#render();
-
-    for (const warning of parsed.warnings) {
-      // DUPLICATE_ID : proposé au contrat (ajout mineur), voir
-      // CHANGELOG — émis dès maintenant pour ne pas perdre
-      // l'information
-      this.#emitError({
-        code: warning.code as UrbanSequenceErrorCode,
-        message: warning.message,
-        line: warning.line,
-        id: warning.id
-      });
-    }
-    for (const orphan of this.#doc.orphans()) {
-      this.#emitError({
-        code: 'ORPHAN_ITEM',
-        message: orphan.message,
-        id: orphan.id
-      });
-    }
+    this.#refreshDiagram();
+    this.#emitWarnings(parsed);
   }
 
   /** → { mermaid, extend } — réécriture sans perte. */
@@ -243,10 +2091,66 @@ export class UrbanSequenceElement extends HTMLElement {
     return { autonumber: false, participants: [], items: [] };
   }
 
+  /** Sélectionne par programme (contrat : select). N'émet pas
+   * l'événement de sélection — l'hôte sait déjà ce qu'il fait — et
+   * n'ouvre pas la fenêtre intégrée. */
+  select(ids: string[]): void {
+    const known = this.#modelIds();
+    for (const id of ids) {
+      if (!known.has(id)) {
+        const error = new UrbanSequenceError(
+          'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
+        this.#emitError({ code: error.code, message: error.message, id });
+        throw error;
+      }
+    }
+    this.#anchor = ids.length > 0 ? ids[ids.length - 1] : null;
+    this.#applySelection([ ...ids ], { emit: false });
+    this.#propsWindow = null;
+    this.#render();
+  }
+
+  /** → [Item] (contrat : getSelection). */
+  getSelection(): Item[] {
+    const model = this.getModel();
+    const byId = new Map<string, Item>();
+    for (const item of model.items) {
+      byId.set(item.id, item);
+    }
+    for (const participant of model.participants) {
+      byId.set(participant.id, participant);
+    }
+    return this.#selection
+      .map((id) => byId.get(id))
+      .filter((item): item is Item => item !== undefined);
+  }
+
+  /** → SVG courant, autonome (styles et thème intégrés), pour une
+   * vignette (contrat : getDiagramSvg). */
+  getDiagramSvg(): Promise<string> {
+    if (this.#doc === null) {
+      return Promise.resolve(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
+        + 'height="40"><text x="10" y="25">(aucun diagramme)</text>'
+        + '</svg>');
+    }
+    const layout = layoutDiagram(
+      this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+    if (layout === null) {
+      return Promise.resolve(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
+        + 'height="40"><text x="10" y="25">(diagramme vide)</text>'
+        + '</svg>');
+    }
+    return Promise.resolve(renderSvg(layout, resolvedPalette(this)));
+  }
+
   /**
-   * Modifie un item (contrat : update). À ce stade : `label`
-   * (message, participant déclaré), `text` (note), `extend` (tous
-   * les items). Émet `urban-sequence-change`.
+   * Modifie un item (contrat : update) : libellé, texte, émetteur /
+   * destinataire / flèche d'un message, position / participants
+   * d'une note, type et libellés de branches d'un bloc, type /
+   * libellé d'un participant déclaré, annexe (`extend`). Émet
+   * `urban-sequence-change` et met le dessin à jour.
    */
   update(id: string, patch: UpdatePatch): void {
     if (this.readonly) {
@@ -280,18 +2184,10 @@ export class UrbanSequenceElement extends HTMLElement {
       throw error;
     }
 
-    const model = this.#doc.getModel();
-    this.#state = {
-      kind: 'loaded',
-      participants: model.participants.length,
-      items: model.items.length
-    };
-    this.#render();
-
-    this.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
-      detail: this.#doc.getSource(),
-      bubbles: true,
-      composed: true
-    }));
+    // la vue source repart du texte réécrit
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#refreshDiagram();
+    this.#emitChange();
   }
 }

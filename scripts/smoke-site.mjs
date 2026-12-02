@@ -66,10 +66,13 @@ server.listen(0, async () => {
       Boolean(customElements.get('urban-sequence')));
     check('l’élément <urban-sequence> est défini', true);
 
-    await page.waitForFunction(() =>
-      (document.getElementById('editeur')
-        ?.shadowRoot?.textContent ?? '').includes('chargé'));
-    check('l’élément a chargé le fichier d’exemple (setSource)', true);
+    await page.waitForFunction(() => {
+      const svg = document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('svg');
+      return Boolean(svg)
+        && svg.textContent.includes('Créer la commande');
+    });
+    check('l’élément dessine le fichier d’exemple (setSource → SVG)', true);
 
     await page.waitForFunction(() =>
       (document.getElementById('source-mermaid')
@@ -85,6 +88,36 @@ server.listen(0, async () => {
     check('l’annexe est exposée (getSource().extend)',
       (await textOf('source-annexe')).includes('"version": 1'));
 
+    // sélection : clic sur une flèche → fenêtre intégrée
+    await page.evaluate(() => {
+      document.getElementById('editeur').shadowRoot
+        .querySelector('g[data-item-id="m-7f3a"]')
+        .dispatchEvent(new MouseEvent('click', {
+          bubbles: true, composed: true, cancelable: true
+        }));
+    });
+    await page.waitForFunction(() => Boolean(
+      document.getElementById('editeur').shadowRoot
+        .querySelector('.urban-sequence-props')));
+    check('le clic sélectionne et ouvre la fenêtre de propriétés', true);
+
+    // hôte factice : preventDefault + fiche maison
+    await page.click('#hote-factice');
+    await page.evaluate(() => {
+      document.getElementById('editeur').shadowRoot
+        .querySelector('g[data-item-id="m-91c2"]')
+        .dispatchEvent(new MouseEvent('click', {
+          bubbles: true, composed: true, cancelable: true
+        }));
+    });
+    await page.waitForFunction(() =>
+      !document.getElementById('fiche-hote').hidden);
+    check('l’hôte factice remplace la fenêtre intégrée',
+      await page.evaluate(() =>
+        !document.getElementById('editeur').shadowRoot
+          .querySelector('.urban-sequence-props')));
+    await page.click('#hote-factice');
+
     // update → urban-sequence-change → panneaux rafraîchis
     await page.click('#renommer');
     await page.waitForFunction(() =>
@@ -93,6 +126,62 @@ server.listen(0, async () => {
     check('update() réécrit la ligne touchée et émet le changement',
       (await textOf('source-mermaid'))
         .includes('C->>A: Créer la commande (bis)'));
+    check('le dessin suit la modification',
+      await page.evaluate(() =>
+        (document.getElementById('editeur')
+          ?.shadowRoot?.querySelector('svg')?.textContent ?? '')
+          .includes('(bis)')));
+
+    // thème : les variables CSS changent le dessin à chaud
+    await page.click('[data-theme="ossie"]');
+    await page.waitForTimeout(400);
+    check('le thème Ossie recolore les numéros (variables CSS)',
+      await page.evaluate(() => {
+        const chip = document.getElementById('editeur')
+          ?.shadowRoot?.querySelector('circle.us-number');
+        return chip !== null
+          && getComputedStyle(chip).fill === 'rgb(15, 92, 85)';
+      }));
+
+    // vue source : bascule dessin / texte
+    await page.click('[data-view="source"]');
+    await page.waitForFunction(() => {
+      const area = document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('textarea');
+      return Boolean(area) && area.value.includes('sequenceDiagram');
+    });
+    check('la vue source montre le texte Mermaid éditable', true);
+    await page.click('[data-view="diagram"]');
+    await page.waitForFunction(() => Boolean(
+      document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('svg')));
+    check('le retour au dessin redessine', true);
+
+    // un autre exemple s'ouvre
+    await page.click('[data-exemple="paiement"]');
+    await page.waitForFunction(() =>
+      (document.getElementById('editeur')
+        ?.shadowRoot?.querySelector('svg')?.textContent ?? '')
+        .includes('Autoriser le paiement'));
+    check('l’exemple « Paiement & stock » s’ouvre',
+      (await textOf('source-mermaid')).includes('%% @b-loop1'));
+
+    check('les téléchargements sont proposés',
+      await page.evaluate(() =>
+        Boolean(document.getElementById('dl-mmd')
+          && document.getElementById('dl-yaml'))));
+
+    // un fichier local invalide affiche l'erreur sans casser la page
+    await page.setInputFiles('#fichier-local', {
+      name: 'invalide.mmd',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('flowchart TD\n  A-->B\n')
+    });
+    await page.waitForFunction(() =>
+      (document.getElementById('messages')?.textContent ?? '')
+        .includes('NOT_SEQUENCE'));
+    check('un fichier local invalide affiche l’erreur sans casser la page',
+      true);
 
     check('aucune erreur JavaScript sur la page', pageErrors.length === 0);
     if (pageErrors.length > 0) {
