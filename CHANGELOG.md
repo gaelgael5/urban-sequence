@@ -4,7 +4,7 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
-## 0.1.0 — non publiée
+## 0.1.0 — 2026-12-02
 
 Sélection au clic plus simple (contrat :
 `comportements.selection.clic` et `.curseur`, précisés) :
