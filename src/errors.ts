@@ -21,6 +21,9 @@ export type UrbanSequenceErrorCode =
   | 'INVALID_MOVE'
   /** Avertissement — entrée d'annexe sans item correspondant. */
   | 'ORPHAN_ITEM'
+  /** Avertissement — identifiant en double dans le texte (id et line
+   * renseignés), le second est régénéré. */
+  | 'DUPLICATE_ID'
   /** Modification demandée alors que readonly. */
   | 'READONLY'
   /** PlantUML illisible (line renseignée). */

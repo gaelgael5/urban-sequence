@@ -17,8 +17,7 @@ import {
 import {
   ERROR_EVENT,
   UrbanSequenceError,
-  type ErrorDetail,
-  type UrbanSequenceErrorCode
+  type ErrorDetail
 } from '../errors.ts';
 import { fromPlantUml } from '../convert/fromPlantUml.ts';
 import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
@@ -1145,11 +1144,8 @@ export class UrbanSequenceElement extends HTMLElement {
   /** Avertissements d'un parse réussi + orphelins nouveaux. */
   #emitWarnings(parsed: ParseSuccess): void {
     for (const warning of parsed.warnings) {
-      // DUPLICATE_ID : proposé au contrat (ajout mineur), voir
-      // CHANGELOG — émis dès maintenant pour ne pas perdre
-      // l'information
       this.#emitError({
-        code: warning.code as UrbanSequenceErrorCode,
+        code: warning.code,
         message: warning.message,
         line: warning.line,
         id: warning.id

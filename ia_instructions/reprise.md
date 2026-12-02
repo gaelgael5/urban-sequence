@@ -9,13 +9,9 @@ pointer ce qui ne se lit pas dans git.
 
 - Branche de travail : `claude/bold-volta-p8ynm9`, poussée.
   PR ouverte vers `main` :
-  https://github.com/gaelgael5/urban-sequence/pull/1 (le merge
-  déclenchera GitHub Pages — critère 4 du ticket « Squelette »).
-- Dernier commit : `5ce2981` (import PlantUML). **Sa CI était encore
-  en cours au moment du reset** : vérifier le run sur ce sha ; si
-  vert, passer le ticket « Import PlantUML vers Mermaid » en
-  `en_review` dans le backlog (il est resté `en_dev`).
-- Tous les autres tickets livrés sont `en_review` dans le backlog :
+  https://github.com/gaelgael5/urban-sequence/pull/2 (le merge
+  met GitHub Pages à jour — critère 4 du ticket « Squelette »).
+- Tous les tickets livrés sont `en_review` dans le backlog :
   - Epic **Socle** : Squelette, Parseur Mermaid sans perte, Rendu
     SVG maison, Vue source, Site de démonstration, Parseur Python
     (`urban_sequence.parse`, parité testée en CI).
@@ -30,15 +26,14 @@ pointer ce qui ne se lit pas dans git.
 
 ## En attente de Gael
 
-1. **`DUPLICATE_ID`** : le critère 5 du ticket parseur exige un
-   avertissement sur identifiant en double ; aucun code du contrat ne
-   le couvre. Le composant émet `DUPLICATE_ID` via
-   `urban-sequence-error` (signalé « proposé au contrat » dans le
-   CHANGELOG). À inscrire dans `docs/contrat.yaml` (ajout mineur) si
-   Gael valide.
-2. Merge de la PR #1 (Pages), puis vérification de la page publiée.
-3. Clôtures d'epics (questions d'intention dans chaque ticket de
+1. Merge de la PR #2 (la PR #1 a été fusionnée sur son état initial,
+   Squelette + Parseur seulement), puis vérification de la page
+   publiée.
+2. Clôtures d'epics (questions d'intention dans chaque ticket de
    clôture).
+
+`DUPLICATE_ID` : validé par Gael et inscrit au contrat (ajout
+mineur).
 
 ## Choix structurants faits en route (déjà documentés)
 

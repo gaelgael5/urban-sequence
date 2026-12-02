@@ -151,6 +151,7 @@ codes_erreur:
   SELECTION_NOT_CONTIGUOUS: wrap sur une sélection non continue
   INVALID_MOVE: déplacement impossible (premier ou dernier élément)
   ORPHAN_ITEM: avertissement — entrée d'annexe sans item correspondant
+  DUPLICATE_ID: avertissement — identifiant en double dans le texte (id et line renseignés), le second est régénéré
   READONLY: modification demandée alors que readonly
   PLANTUML_PARSE_ERROR: PlantUML illisible (line renseignée)
   PLANTUML_UNSUPPORTED: avertissement — construction PlantUML ignorée lors d'un import

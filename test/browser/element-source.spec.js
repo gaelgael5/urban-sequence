@@ -64,6 +64,24 @@ describe('<urban-sequence> : source et modèle', () => {
     expect(orphan.id).toBe('x-disparu');
   });
 
+  it('émet DUPLICATE_ID (id et ligne) pour un identifiant en double', () => {
+    const errors = [];
+    element.addEventListener('urban-sequence-error',
+      (event) => errors.push(event.detail));
+    element.setSource({
+      mermaid: 'sequenceDiagram\n'
+        + '  %% @m-dupe\n'
+        + '  A->>B: premier\n'
+        + '  %% @m-dupe\n'
+        + '  B-->>A: second\n'
+    });
+    const duplicate = errors.find(
+      (detail) => detail.code === 'DUPLICATE_ID');
+    expect(duplicate).toBeDefined();
+    expect(duplicate.id).toBe('m-dupe');
+    expect(duplicate.line).toBe(4);
+  });
+
   it('getModel rend participants et items', () => {
     element.setSource({ mermaid: exemple });
     const model = element.getModel();

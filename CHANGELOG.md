@@ -6,6 +6,14 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Contrat (ajout mineur, compatible) :
+
+- **Code `DUPLICATE_ID`** inscrit dans `codes_erreur` : avertissement
+  émis par `urban-sequence-error` quand un identifiant `%% @id`
+  apparaît deux fois dans le texte (`id` et `line` renseignés) ; le
+  second élément reçoit un nouvel identifiant. Le composant l'émettait
+  déjà, le contrat le promet désormais.
+
 Import PlantUML (epic « Import / export ») :
 
 - **`fromPlantUml(text)` → `{ mermaid, warnings }`** (fonction pure
@@ -273,8 +281,7 @@ Parseur Mermaid et réécriture sans perte (epic « Socle ») :
   un au chargement, en mémoire ; les identifiants ne sont écrits dans
   le Mermaid qu'à la première modification. Identifiant en double :
   le second est régénéré, avec un avertissement (code `DUPLICATE_ID`,
-  émis par `urban-sequence-error` — **proposé au contrat**, ajout
-  mineur à valider ; non encore inscrit dans `docs/contrat.yaml`).
+  émis par `urban-sequence-error`, inscrit au contrat).
 - **Annexe `.extend.yaml`** : chargée par `setSource` (objet du
   contrat ou texte YAML du fichier), rendue par `getSource`, exposée
   sur chaque Item (`extend`) ; entrées orphelines conservées et
