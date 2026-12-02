@@ -30,10 +30,10 @@ const MSG_MAX_W = 280;
 const NOTE_MAX_W = 220;
 const PART_MAX_W = 160;
 const ROW_GAP = 14;
-const SELF_LOOP_W = 30;
-const SELF_LOOP_H = 18;
+export const SELF_LOOP_W = 30;
+export const SELF_LOOP_H = 18;
 const BLOCK_INSET = 8;
-const TAG_H = 18;
+export const TAG_H = 18;
 const NUMBER_R = 9;
 
 export interface ColumnLayout {

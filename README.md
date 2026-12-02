@@ -119,3 +119,11 @@ npm run build:python  # assemble python/urban_sequence/static/
 Déploiement de l'instance de dev/test : `./dev-deploy.sh [branche]`
 (script unique idempotent `scripts/deploy-demo.sh` +
 `demo/docker-compose.dev.yml`).
+
+Site de démonstration sur GitHub Pages : le workflow `pages.yml` le
+publie à chaque push sur `main`. **Activation unique, à faire une
+fois par le propriétaire du dépôt** (le jeton du workflow n'a pas le
+droit de créer le site Pages) : *Settings → Pages → Build and
+deployment → Source : GitHub Actions*, puis relancer le workflow
+(*Actions → Pages → Run workflow*). Sans cette étape, l'adresse
+répond 404.

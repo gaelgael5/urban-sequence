@@ -6,6 +6,58 @@ impose une version majeure et est annoncée ici.
 
 ## 0.1.0 — non publiée
 
+Sélection au clic plus simple (contrat :
+`comportements.selection.clic` et `.curseur`, précisés) :
+
+- un clic sélectionne l'élément **touché, sinon le plus proche** du
+  pointeur (portée 28 px ; au-delà, désélection). Dans un cadre, un
+  message proche l'emporte sur le cadre ; le cadre se prend par son
+  bord, son bandeau de libellé ou ses séparateurs. Un participant se
+  prend aussi par sa ligne de vie (une flèche qui y aboutit reste
+  prioritaire). Même règle pour choisir émetteur et destinataire à
+  l'insertion d'un message ;
+- au survol, **curseur « main »** et surlignage léger de l'élément
+  que le clic sélectionnerait.
+
+Sélection au lasso (contrat : `comportements.selection.lasso`, ajout
+compatible) :
+
+- **Glisser depuis le vide** trace un rectangle ; au relâchement, les
+  éléments **entièrement contenus** sont sélectionnés et
+  `urban-sequence-select` est émis. Un bloc contenu est pris **seul**,
+  sans son contenu (la sélection reste encadrable) ; à défaut
+  d'élément, les participants dont la boîte est contenue.
+  **Ctrl/Cmd ou Maj** ajoute à la sélection. Un glissement de moins
+  de 5 px reste un clic. Possible aussi en lecture seule.
+
+Démonstration, espace de travail :
+
+- la page tient dans la fenêtre : le **diagramme descend jusqu'en
+  bas**, commandes au-dessus, options d'intégration repliables ;
+- **séparateur** entre le diagramme et les onglets (souris, clavier :
+  flèches, Maj, Début / Fin ; double-clic = largeur par défaut ;
+  largeur retenue par le navigateur) ;
+- le **modèle** (`getModel()`) rejoint les onglets : Propriétés,
+  Mermaid, Annexe, Modèle.
+
+Mise en page (retours de test sur la démonstration en ligne) :
+
+- **Boîte à outils en barre horizontale au-dessus du dessin**, dans
+  le flux : elle ne recouvre plus le diagramme et ne défile pas avec
+  lui (le dessin défile dans sa propre zone). La barre « Encadrer »
+  y est toujours présente, grisée sans sélection, pour que le dessin
+  ne se décale pas à la première sélection ; avec `toolbox="none"`,
+  elle reste flottante.
+- **Boutons ▲ ▼ côte à côte**, centrés sur la ligne de l'élément,
+  dans une marge réservée à gauche du dessin : ils ne recouvrent ni
+  l'élément voisin ni l'étiquette d'un bloc.
+- **Démonstration** : la colonne de droite devient un panneau à
+  onglets **Propriétés / Mermaid / Annexe**. La grille de propriétés
+  est celle de l'hôte, hors du dessin (`urban-sequence-select` +
+  `preventDefault()`, modifications par `apply()`) — le chemin de la
+  property grid d'Ossie ; une case rétablit la fenêtre intégrée du
+  composant (hôte sans grille).
+
 Contrat (ajout mineur, compatible) :
 
 - **Code `DUPLICATE_ID`** inscrit dans `codes_erreur` : avertissement

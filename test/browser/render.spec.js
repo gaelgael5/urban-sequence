@@ -128,11 +128,15 @@ describe('rendu SVG', () => {
       .toBeGreaterThan(300);
     expect(elapsed, `rendu en ${ Math.round(elapsed) } ms`)
       .toBeLessThan(1000);
-    // défilement : le dessin déborde et le conteneur le fait défiler
-    const container = element.shadowRoot
-      .querySelector('.urban-sequence-container');
-    expect(container.scrollWidth).toBeGreaterThan(container.clientWidth);
-    expect(container.scrollHeight).toBeGreaterThan(container.clientHeight);
+    // défilement : le dessin déborde et sa zone le fait défiler, la
+    // barre d'édition restant fixe au-dessus
+    const scroller = element.shadowRoot
+      .querySelector('.urban-sequence-scroll');
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+    expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight);
+    const editbar = element.shadowRoot.querySelector('.us-editbar');
+    expect(editbar.getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(scroller.getBoundingClientRect().top + 1);
   });
 
   it('le rendu suit le texte : setSource met le dessin à jour', async () => {

@@ -82,41 +82,107 @@ server.listen(0, async () => {
       mermaid.includes('%% @m-7f3a')
         && mermaid.includes('C->>A: Créer la commande'));
 
-    check('le modèle est affiché (getModel)',
-      (await textOf('modele')).includes('"kind": "message"'));
+    await page.click('[data-onglet="modele"]');
+    check('le modèle est affiché dans son onglet (getModel)',
+      (await textOf('modele')).includes('"kind": "message"')
+        && await page.isVisible('#modele'));
+    await page.click('[data-onglet="mermaid"]');
+
+    // le diagramme descend jusqu'en bas de la fenêtre
+    check('le composant s’étend jusqu’en bas de la fenêtre',
+      await page.evaluate(() =>
+        window.innerHeight - document.getElementById('editeur')
+          .getBoundingClientRect().bottom < 40));
+
+    // séparateur : au clavier, la colonne du composant s'élargit
+    const editorWidth = () => page.evaluate(() =>
+      document.getElementById('editeur').getBoundingClientRect().width);
+    const before = await editorWidth();
+    await page.focus('#separateur');
+    await page.keyboard.press('Shift+ArrowRight');
+    check('le séparateur redimensionne le diagramme et les onglets',
+      await editorWidth() > before + 50);
+    await page.dblclick('#separateur');
 
     check('l’annexe est exposée (getSource().extend)',
       (await textOf('source-annexe')).includes('"version": 1'));
 
-    // sélection : clic sur une flèche → fenêtre intégrée
-    await page.evaluate(() => {
+    const clickItem = (id) => page.evaluate((target) => {
       document.getElementById('editeur').shadowRoot
-        .querySelector('g[data-item-id="m-7f3a"]')
+        .querySelector(`g[data-item-id="${ target }"]`)
         .dispatchEvent(new MouseEvent('click', {
           bubbles: true, composed: true, cancelable: true
         }));
-    });
-    await page.waitForFunction(() => Boolean(
-      document.getElementById('editeur').shadowRoot
-        .querySelector('.urban-sequence-props')));
-    check('le clic sélectionne et ouvre la fenêtre de propriétés', true);
+    }, id);
 
-    // hôte factice : preventDefault + fiche maison
-    await page.click('#hote-factice');
-    await page.evaluate(() => {
-      document.getElementById('editeur').shadowRoot
-        .querySelector('g[data-item-id="m-91c2"]')
-        .dispatchEvent(new MouseEvent('click', {
-          bubbles: true, composed: true, cancelable: true
-        }));
-    });
+    // la boîte à outils ne recouvre pas le dessin
+    check('la boîte à outils est au-dessus du dessin, sans le recouvrir',
+      await page.evaluate(() => {
+        const root = document.getElementById('editeur').shadowRoot;
+        const bar = root.querySelector('.us-editbar')
+          .getBoundingClientRect();
+        const svg = root.querySelector('svg').getBoundingClientRect();
+        return bar.bottom <= svg.top + 1;
+      }));
+
+    // sélection : grille de l'hôte dans l'onglet Propriétés
+    // (preventDefault → pas de fenêtre intégrée sur le dessin)
+    await clickItem('m-7f3a');
     await page.waitForFunction(() =>
-      !document.getElementById('fiche-hote').hidden);
-    check('l’hôte factice remplace la fenêtre intégrée',
+      !document.querySelector('[data-panneau="proprietes"]').hidden
+      && (document.getElementById('grille').textContent ?? '')
+        .includes('Message'));
+    check('le clic ouvre l’onglet Propriétés avec la grille de l’hôte',
       await page.evaluate(() =>
         !document.getElementById('editeur').shadowRoot
           .querySelector('.urban-sequence-props')));
-    await page.click('#hote-factice');
+
+    // la grille modifie par apply() : le Mermaid suit
+    await page.evaluate(() => {
+      const input = [ ...document.querySelectorAll('#grille input') ]
+        .find((node) => node.value === 'Créer la commande');
+      input.value = 'Passer la commande';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() =>
+      (document.getElementById('source-mermaid')
+        ?.textContent ?? '').includes('C->>A: Passer la commande'));
+    check('la grille modifie le diagramme par apply()', true);
+    await page.evaluate(() => {
+      const input = [ ...document.querySelectorAll('#grille input') ]
+        .find((node) => node.value === 'Passer la commande');
+      input.value = 'Créer la commande';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() =>
+      (document.getElementById('source-mermaid')
+        ?.textContent ?? '').includes('C->>A: Créer la commande'));
+
+    // lasso à la vraie souris (capture du pointeur comprise)
+    const block = await page.evaluate(() => {
+      const r = document.getElementById('editeur').shadowRoot
+        .querySelector('g[data-item-id="b-2k9d"]').getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    await page.mouse.move(block.left - 6, block.top - 6);
+    await page.mouse.down();
+    await page.mouse.move(block.right - 20, block.bottom - 20, { steps: 5 });
+    await page.mouse.move(block.right + 6, block.bottom + 6, { steps: 5 });
+    await page.mouse.up();
+    check('lasso à la souris : le bloc encadré est sélectionné',
+      await page.evaluate(() => JSON.stringify(
+        document.getElementById('editeur').getSelection()
+          .map((item) => item.id)) === '["b-2k9d"]'));
+
+    // fenêtre intégrée : l'hôte sans grille n'appelle pas preventDefault
+    await page.click('details.options summary');
+    await page.click('#fenetre-integree');
+    await clickItem('m-91c2');
+    await page.waitForFunction(() => Boolean(
+      document.getElementById('editeur').shadowRoot
+        .querySelector('.urban-sequence-props')));
+    check('case cochée : la fenêtre intégrée du composant s’affiche', true);
+    await page.click('#fenetre-integree');
 
     // update → urban-sequence-change → panneaux rafraîchis
     await page.click('#renommer');

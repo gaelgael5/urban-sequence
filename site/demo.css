@@ -22,10 +22,13 @@ body {
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  /* la page tient dans la fenêtre : le diagramme descend jusqu'en
+   * bas, chaque zone défile pour son propre compte */
+  height: 100vh;
 }
 
 header {
+  flex: none;
   padding: 10px 14px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -36,17 +39,12 @@ header h1 { font-size: 16px; margin: 0; }
 header .note { margin: 4px 0 0; color: var(--muted); }
 header .note code { font-family: var(--mono); }
 
+/* Espace de travail : colonne du composant | séparateur | onglets */
 main {
   flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 12px;
+  min-height: 0;
+  display: flex;
   padding: 12px 14px;
-  align-items: start;
-}
-
-@media (max-width: 900px) {
-  main { grid-template-columns: 1fr; }
 }
 
 .cadre {
@@ -63,18 +61,201 @@ main {
   color: var(--primary);
 }
 
-.cadre urban-sequence {
-  display: block;
-  min-height: 360px;
-  margin: 12px;
-}
-
-.colonne,
-.sources {
+.colonne {
+  flex: 0 0 60%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+}
+
+.commandes {
+  flex: none;
+  padding-top: 12px;
+}
+
+/* le composant prend toute la hauteur restante de la colonne */
+.colonne urban-sequence {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 240px;
+  margin: 0 12px 12px;
+}
+
+.separateur {
+  flex: 0 0 12px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.separateur::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.separateur:hover::after,
+.separateur:focus-visible::after,
+.separateur.actif::after {
+  background: var(--primary);
+}
+
+.separateur:focus-visible {
+  outline: none;
+}
+
+.sources {
+  flex: 1 1 0;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sources .onglet {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.sources .onglet[hidden] {
+  display: none;
+}
+
+.sources .onglet > pre,
+.sources .onglet > .grille {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.options {
+  margin: 0 12px 10px;
+  color: var(--muted);
+}
+
+.options summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+
+.options .case {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.options .fiche {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* Écran étroit : tout en colonne, la page défile */
+@media (max-width: 900px) {
+  body { height: auto; min-height: 100vh; }
+  main { flex-direction: column; gap: 12px; }
+  .colonne { flex: none; }
+  .colonne urban-sequence { flex: none; height: 70vh; }
+  .separateur { display: none; }
+  .sources { flex: none; }
+  .sources .onglet > pre,
+  .sources .onglet > .grille { max-height: 60vh; }
+}
+
+.onglets {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.onglets button {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.onglets button[aria-selected="true"] {
+  color: var(--primary);
+  border-bottom-color: var(--primary);
+}
+
+.onglet .legende {
+  padding: 8px 12px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Grille de propriétés de l'hôte */
+.grille {
+  padding: 10px 12px 12px;
+}
+
+.grille-vide {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+.grille-titre {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.grille-lignes {
+  display: grid;
+  grid-template-columns: minmax(90px, max-content) minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.grille-lignes > label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.grille-lignes input[type="text"],
+.grille-lignes select,
+.grille-lignes textarea {
+  width: 100%;
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.grille-lignes textarea {
+  resize: vertical;
+}
+
+.grille-fixe {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.grille-cases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.grille-erreur {
+  margin-top: 8px;
+  color: #7a1f1f;
+  font-size: 13px;
+}
+
+.grille-erreur:empty {
+  display: none;
 }
 
 .actions {
@@ -199,6 +380,5 @@ main {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
-  max-height: 420px;
   overflow: auto;
 }

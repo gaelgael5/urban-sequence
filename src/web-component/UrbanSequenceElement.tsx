@@ -23,7 +23,13 @@ import { fromPlantUml } from '../convert/fromPlantUml.ts';
 import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
-import { layoutDiagram, type Layout } from '../render/layout.ts';
+import {
+  layoutDiagram,
+  SELF_LOOP_H,
+  SELF_LOOP_W,
+  TAG_H,
+  type Layout
+} from '../render/layout.ts';
 import { createMeasurer } from '../render/measure.ts';
 import {
   effectiveFontFamily,
@@ -34,6 +40,22 @@ import { renderSvg } from '../render/svg.ts';
 
 /** Délai avant d'appliquer le texte tapé dans la vue source. */
 const APPLY_DELAY_MS = 200;
+
+/** Marge à gauche du dessin où se placent les boutons ▲ ▼ de
+ * déplacement d'un bloc de premier niveau (les deux boutons côte à
+ * côte font ~40 px, le dessin a déjà sa propre marge de 16 px). */
+const MOVE_GUTTER = 32;
+
+/** Déplacement minimal (px) pour qu'un glissement devienne un lasso
+ * plutôt qu'un clic. */
+const LASSO_THRESHOLD = 5;
+
+/** Portée d'un clic (px) : au-delà, le clic est dans le vide. */
+const CLICK_REACH = 28;
+
+/** Pénalité (px) de la ligne de vie face aux autres éléments : une
+ * flèche qui aboutit sur la ligne l'emporte sur le participant. */
+const LIFELINE_PENALTY = 6;
 
 /* Styles internes du composant : dans le Shadow DOM, jamais dans la
  * page hôte. Le thème passe par les variables --urban-sequence-*
@@ -57,9 +79,9 @@ const COMPONENT_CSS = `
     -apple-system, 'Segoe UI', Roboto, sans-serif);
 }
 .urban-sequence-container.us-has-diagram {
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: flex-start;
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--urban-sequence-border, #b9c7cc);
   background: var(--urban-sequence-surface, #ffffff);
 }
@@ -70,15 +92,54 @@ const COMPONENT_CSS = `
   border: 1px solid var(--urban-sequence-border, #b9c7cc);
   background: var(--urban-sequence-surface, #ffffff);
 }
+/* Barre d'édition en haut (dans le flux, jamais par-dessus le
+ * dessin), puis zone de défilement du dessin. */
 .urban-sequence-diagram-wrap {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   outline: none;
+}
+.urban-sequence-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.urban-sequence-diagram-zone {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+}
+.us-editbar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--urban-sequence-border, #b9c7cc);
+  background: var(--urban-sequence-surface, #ffffff);
+  font-size: 12px;
+}
+/* marge gauche réservée aux boutons ▲ ▼ : ils ne recouvrent pas le
+ * dessin (MOVE_GUTTER) */
+.urban-sequence-diagram {
+  padding-left: ${ MOVE_GUTTER }px;
 }
 .urban-sequence-diagram svg {
   display: block;
+  /* un glissement trace le lasso, il ne sélectionne pas le texte */
+  user-select: none;
+  -webkit-user-select: none;
+}
+.us-lasso {
+  position: absolute;
+  z-index: 3;
+  border: 1px dashed var(--urban-sequence-accent, #0f5c55);
+  background: rgba(15, 92, 85, 0.08);
+  pointer-events: none;
 }
 .urban-sequence-source {
   display: flex;
@@ -208,18 +269,9 @@ const COMPONENT_CSS = `
   color: var(--urban-sequence-text, #13232e);
 }
 .us-toolbox {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 4;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px;
-  background: var(--urban-sequence-surface, #ffffff);
-  border: 1px solid var(--urban-sequence-border, #b9c7cc);
-  border-radius: 6px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+  flex-wrap: wrap;
+  gap: 4px;
 }
 .us-toolbox button {
   font: inherit;
@@ -263,6 +315,20 @@ const COMPONENT_CSS = `
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
   font-size: 12px;
 }
+/* Dans la barre d'édition : ni flottante ni encadrée, poussée à
+ * droite. Sans boîte à outils (toolbox="none"), elle reste flottante
+ * pour ne pas décaler le dessin à chaque sélection. */
+.us-editbar .us-wrap-bar {
+  position: static;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.us-editbar .us-insert-hint {
+  position: static;
+  transform: none;
+}
 .us-wrap-bar select,
 .us-wrap-bar input,
 .us-wrap-bar button {
@@ -275,6 +341,10 @@ const COMPONENT_CSS = `
 }
 .us-wrap-bar input {
   width: 110px;
+}
+.us-wrap-bar select:disabled,
+.us-wrap-bar input:disabled {
+  opacity: 0.5;
 }
 .us-wrap-bar button {
   cursor: pointer;
@@ -314,11 +384,13 @@ const COMPONENT_CSS = `
   opacity: 0.4;
   cursor: default;
 }
+/* côte à côte, centrés sur la ligne de l'élément : peu de hauteur,
+ * ils ne débordent pas sur l'élément voisin */
 .us-move-controls {
   position: absolute;
   z-index: 4;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 2px;
 }
 .us-move-controls button {
@@ -570,24 +642,29 @@ function WrapBar(props: {
 }) {
   const [ type, setType ] = React.useState('alt');
   const [ label, setLabel ] = React.useState('');
+  // sans sélection (barre d'édition) : présente mais grisée, pour que
+  // le dessin ne se décale pas à la première sélection
+  const empty = props.count === 0;
   return (
     <div className="us-wrap-bar"
       onClick={(event) => event.stopPropagation()}>
       <span>Encadrer ({props.count})</span>
-      <select value={type} aria-label="Type de bloc"
+      <select value={type} aria-label="Type de bloc" disabled={empty}
         onChange={(event) => setType(event.target.value)}>
         {WRAP_CHOICES.map(([ value, name ]) =>
           <option key={value} value={value}>{name}</option>)}
       </select>
       <input value={label} placeholder="libellé (condition)"
-        aria-label="Libellé du bloc"
+        aria-label="Libellé du bloc" disabled={empty}
         onChange={(event) => setLabel(event.target.value)} />
       <button type="button" disabled={!props.canWrap}
-        title={props.canWrap
-          ? 'Encadrer la sélection'
-          : 'Sélection non continue ou de niveaux différents'}
+        title={empty
+          ? 'Sélectionnez les éléments à encadrer'
+          : (props.canWrap
+            ? 'Encadrer la sélection'
+            : 'Sélection non continue ou de niveaux différents')}
         onClick={() => props.onWrap(type, label)}>Encadrer</button>
-      {!props.canWrap
+      {!props.canWrap && !empty
         && <span className="us-wrap-warn">non contiguë</span>}
     </div>
   );
@@ -833,6 +910,10 @@ function View(props: {
     autonumberOn: boolean;
   } | null;
   insertHint: string | null;
+  /** Rectangle du lasso en cours, en coordonnées de la zone. */
+  lasso: { left: number; top: number; width: number; height: number }
+    | null;
+  onDiagramPointer: (event: React.PointerEvent<HTMLDivElement>) => void;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
@@ -879,66 +960,87 @@ function View(props: {
     );
   }
   if (state.kind === 'diagram') {
+    // barre Encadrer et consigne d'insertion : dans la barre d'édition
+    // quand la boîte à outils est affichée, flottantes sinon
+    const wrapBar = props.wrapBar === null ? null : (
+      <WrapBar
+        count={props.wrapBar.count}
+        canWrap={props.wrapBar.canWrap}
+        onWrap={props.onWrap}
+      />
+    );
+    const insertHint = props.insertHint === null ? null : (
+      <div className="us-insert-hint">{props.insertHint}</div>
+    );
     return (
       <div className="urban-sequence-diagram-wrap" tabIndex={0}
         onKeyDown={props.onDiagramKeyDown}>
-        {props.sourceError !== null
-          && <ErrorBanner error={props.sourceError} />}
-        <div className="urban-sequence-diagram-zone"
-          style={{ position: 'relative' }}
-          onClick={props.onDiagramClick}>
-          <div
-            className="urban-sequence-diagram"
-            dangerouslySetInnerHTML={{ __html: state.svg }}
-          />
-          {props.moveControls !== null && (
-            <MoveControls
-              x={props.moveControls.x}
-              y={props.moveControls.y}
-              canUp={props.moveControls.canUp}
-              canDown={props.moveControls.canDown}
-              onMove={props.onMove}
-              onHover={props.onMoveHover}
-            />
-          )}
-          {props.moveHint !== null && (
-            <div className="us-move-hint"
-              style={{ top: props.moveHint }} />
-          )}
-          {props.wrapBar !== null && (
-            <WrapBar
-              count={props.wrapBar.count}
-              canWrap={props.wrapBar.canWrap}
-              onWrap={props.onWrap}
-            />
-          )}
-          {props.toolbox !== null && (
+        {props.toolbox !== null && (
+          // barre d'édition dans le flux : elle ne recouvre jamais
+          // le dessin et ne défile pas avec lui
+          <div className="us-editbar">
             <Toolbox
               canWrapSelection={props.toolbox.canWrapSelection}
               autonumberOn={props.toolbox.autonumberOn}
               onAction={props.onToolbox}
             />
-          )}
-          {props.insertHint !== null && (
-            <div className="us-insert-hint">{props.insertHint}</div>
-          )}
-          {props.propsWindow !== null && props.windowItem !== null && (
-            <PropertyWindow
-              item={props.windowItem}
-              participants={props.participants}
-              declared={props.declared}
-              readOnly={props.readOnly}
-              x={props.propsWindow.x}
-              y={props.propsWindow.y}
-              textEditor={props.textEditor}
-              onApply={props.onApply}
-              onDescription={props.onDescription}
-              onUnwrap={props.onUnwrap}
-              onAddBranch={props.onAddBranch}
-              onRemoveBranch={props.onRemoveBranch}
-              onClose={props.onCloseWindow}
+            {insertHint}
+            {wrapBar ?? (
+              <WrapBar count={0} canWrap={false} onWrap={props.onWrap} />
+            )}
+          </div>
+        )}
+        {props.sourceError !== null
+          && <ErrorBanner error={props.sourceError} />}
+        <div className="urban-sequence-scroll">
+          <div className="urban-sequence-diagram-zone"
+            onClick={props.onDiagramClick}
+            onPointerDown={props.onDiagramPointer}
+            onPointerMove={props.onDiagramPointer}
+            onPointerUp={props.onDiagramPointer}
+            onPointerCancel={props.onDiagramPointer}
+            onPointerLeave={props.onDiagramPointer}>
+            <div
+              className="urban-sequence-diagram"
+              dangerouslySetInnerHTML={{ __html: state.svg }}
             />
-          )}
+            {props.moveControls !== null && (
+              <MoveControls
+                x={props.moveControls.x}
+                y={props.moveControls.y}
+                canUp={props.moveControls.canUp}
+                canDown={props.moveControls.canDown}
+                onMove={props.onMove}
+                onHover={props.onMoveHover}
+              />
+            )}
+            {props.moveHint !== null && (
+              <div className="us-move-hint"
+                style={{ top: props.moveHint }} />
+            )}
+            {props.lasso !== null && (
+              <div className="us-lasso" style={props.lasso} />
+            )}
+            {props.toolbox === null && wrapBar}
+            {props.toolbox === null && insertHint}
+            {props.propsWindow !== null && props.windowItem !== null && (
+              <PropertyWindow
+                item={props.windowItem}
+                participants={props.participants}
+                declared={props.declared}
+                readOnly={props.readOnly}
+                x={props.propsWindow.x}
+                y={props.propsWindow.y}
+                textEditor={props.textEditor}
+                onApply={props.onApply}
+                onDescription={props.onDescription}
+                onUnwrap={props.onUnwrap}
+                onAddBranch={props.onAddBranch}
+                onRemoveBranch={props.onRemoveBranch}
+                onClose={props.onCloseWindow}
+              />
+            )}
+          </div>
         </div>
       </div>
     );
@@ -1004,6 +1106,20 @@ export class UrbanSequenceElement extends HTMLElement {
     step: 'from' | 'to';
     from?: string;
   } | null = null;
+  /** Lasso : point de départ (coordonnées écran) puis rectangle
+   * courant une fois le seuil de glissement franchi. */
+  #lassoStart: {
+    x: number; y: number; pointerId: number; additive: boolean;
+  } | null = null;
+  #lassoClient: { x1: number; y1: number; x2: number; y2: number }
+    | null = null;
+  #lassoView: { left: number; top: number; width: number; height: number }
+    | null = null;
+  #lassoFrame = 0;
+  /** Le clic qui suit un lasso ne doit pas désélectionner. */
+  #suppressClick = false;
+  /** Élément survolé (celui qu'un clic sélectionnerait). */
+  #hoverId: string | null = null;
 
   constructor() {
     super();
@@ -1101,6 +1217,8 @@ export class UrbanSequenceElement extends HTMLElement {
             : this.#hintFor(this.#selection[0], direction);
           this.#render();
         }}
+        lasso={this.#lassoView}
+        onDiagramPointer={(event) => this.#onDiagramPointer(event)}
         onDiagramClick={(event) => this.#onDiagramClick(event)}
         onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
         onApply={(id, patch) => this.update(id, patch)}
@@ -1226,8 +1344,10 @@ export class UrbanSequenceElement extends HTMLElement {
       return null; // participant ou introuvable
     }
     return {
-      x: Math.max(2, anchor.x - 30),
-      y: Math.max(2, anchor.y - 12),
+      // à gauche de l'élément, dans la marge réservée : le dessin est
+      // décalé de MOVE_GUTTER dans la zone
+      x: Math.max(2, anchor.x + MOVE_GUTTER - 44),
+      y: Math.max(2, anchor.y - 9),
       canUp: this.#doc.planMove(id, -1) !== null,
       canDown: this.#doc.planMove(id, 1) !== null
     };
@@ -1808,7 +1928,308 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#refreshDiagram(false);
   }
 
+  /** Lasso (contrat : comportements.selection.lasso) : glisser depuis
+   * le vide trace un rectangle ; au relâchement, les éléments
+   * entièrement contenus sont sélectionnés. Un glissement sous le
+   * seuil reste un clic. */
+  #onDiagramPointer(event: React.PointerEvent<HTMLDivElement>): void {
+    const zone = event.currentTarget;
+    if (event.type === 'pointerdown') {
+      this.#suppressClick = false;
+      this.#lassoStart = null;
+      const target = event.target as Element;
+      if (event.button !== 0 || this.#doc === null
+        || this.#pendingInsert !== null
+        || target.closest('g[data-item-id], button, input, select, '
+          + 'textarea, .urban-sequence-props, .us-wrap-bar, '
+          + '.us-move-controls') !== null) {
+        return;
+      }
+      this.#lassoStart = {
+        x: event.clientX,
+        y: event.clientY,
+        pointerId: event.pointerId,
+        additive: event.shiftKey || event.ctrlKey || event.metaKey
+      };
+      return;
+    }
+    const start = this.#lassoStart;
+    if (event.type === 'pointermove' && this.#lassoClient === null) {
+      this.#updateHover(zone, event.target as Element,
+        event.clientX, event.clientY);
+    }
+    if (event.type === 'pointerleave') {
+      zone.style.cursor = '';
+      for (const node of zone.querySelectorAll('g.us-hover')) {
+        node.classList.remove('us-hover');
+      }
+      this.#hoverId = null;
+      return;
+    }
+    if (start === null || event.pointerId !== start.pointerId) {
+      return;
+    }
+    if (event.type === 'pointermove') {
+      if (this.#lassoClient === null
+        && Math.hypot(event.clientX - start.x, event.clientY - start.y)
+          < LASSO_THRESHOLD) {
+        return;
+      }
+      if (this.#lassoClient === null) {
+        try {
+          // suivre le glissement même hors de la zone
+          zone.setPointerCapture(event.pointerId);
+        } catch {
+          // pointeur déjà relâché ou synthétique : sans capture
+        }
+      }
+      this.#lassoClient = {
+        x1: Math.min(start.x, event.clientX),
+        y1: Math.min(start.y, event.clientY),
+        x2: Math.max(start.x, event.clientX),
+        y2: Math.max(start.y, event.clientY)
+      };
+      const box = zone.getBoundingClientRect();
+      this.#lassoView = {
+        left: this.#lassoClient.x1 - box.left,
+        top: this.#lassoClient.y1 - box.top,
+        width: this.#lassoClient.x2 - this.#lassoClient.x1,
+        height: this.#lassoClient.y2 - this.#lassoClient.y1
+      };
+      if (this.#lassoFrame === 0) {
+        this.#lassoFrame = requestAnimationFrame(() => {
+          this.#lassoFrame = 0;
+          this.#render();
+        });
+      }
+      return;
+    }
+    // pointerup / pointercancel
+    const client = this.#lassoClient;
+    this.#lassoStart = null;
+    this.#lassoClient = null;
+    this.#lassoView = null;
+    if (client === null) {
+      return; // simple clic : géré par onClick
+    }
+    // le clic éventuel suit le relâchement dans la même tâche ; s'il
+    // ne vient pas (capture du pointeur), le drapeau retombe seul
+    this.#suppressClick = true;
+    setTimeout(() => {
+      this.#suppressClick = false;
+    }, 0);
+    const svg = zone.querySelector('svg');
+    if (event.type === 'pointerup' && svg !== null) {
+      const origin = svg.getBoundingClientRect();
+      const hits = this.#lassoHits({
+        x1: client.x1 - origin.left,
+        y1: client.y1 - origin.top,
+        x2: client.x2 - origin.left,
+        y2: client.y2 - origin.top
+      });
+      const ids = start.additive
+        ? this.#inDocumentOrder([ ...this.#selection, ...hits ])
+        : hits;
+      this.#anchor = ids.length > 0 ? ids[ids.length - 1] : null;
+      this.#applySelection(ids, { emit: true });
+      // garder le clavier (Suppr, flèches) sur le dessin
+      (zone.closest('.urban-sequence-diagram-wrap') as HTMLElement | null)
+        ?.focus();
+    }
+    this.#render();
+  }
+
+  /** Éléments entièrement contenus dans le rectangle (coordonnées du
+   * dessin) : un bloc contenu est pris seul, sans son contenu ; à
+   * défaut d'élément, les participants dont la boîte est contenue. */
+  #lassoHits(r: { x1: number; y1: number; x2: number; y2: number })
+    : string[] {
+    const layout = this.#lastLayout;
+    if (layout === null || this.#doc === null) {
+      return [];
+    }
+    const inside = (x1: number, y1: number, x2: number, y2: number) =>
+      x1 >= r.x1 && x2 <= r.x2 && y1 >= r.y1 && y2 <= r.y2;
+    const hits = new Set<string>();
+    for (const message of layout.messages) {
+      const left = message.self
+        ? message.fromX : Math.min(message.fromX, message.toX);
+      const right = message.self
+        ? message.fromX + SELF_LOOP_W : Math.max(message.fromX, message.toX);
+      const bottom = message.self ? message.y + SELF_LOOP_H : message.y;
+      if (inside(left, message.y, right, bottom)) {
+        hits.add(message.id);
+      }
+    }
+    for (const shape of [ ...layout.notes, ...layout.blocks ]) {
+      if (inside(shape.x, shape.y, shape.x + shape.w, shape.y + shape.h)) {
+        hits.add(shape.id);
+      }
+    }
+    const model = this.#doc.getModel();
+    if (hits.size > 0) {
+      // un bloc retenu emporte son contenu : ne garder que le bloc
+      const parent = new Map<string, string>();
+      for (const item of model.items) {
+        if (item.kind === 'block') {
+          for (const branch of item.branches) {
+            for (const child of branch.children) {
+              parent.set(child, item.id);
+            }
+          }
+        }
+      }
+      const hasHitAncestor = (id: string) => {
+        for (let up = parent.get(id); up !== undefined;
+          up = parent.get(up)) {
+          if (hits.has(up)) {
+            return true;
+          }
+        }
+        return false;
+      };
+      return model.items
+        .filter((item) => hits.has(item.id) && !hasHitAncestor(item.id))
+        .map((item) => item.id);
+    }
+    const height = layout.lifelineTop - layout.headerY;
+    return layout.columns
+      .filter((column) => [ layout.headerY, layout.footerY ].some((y) =>
+        inside(column.cx - column.boxW / 2, y,
+          column.cx + column.boxW / 2, y + height)))
+      .map((column) => column.id);
+  }
+
+  /** Élément le plus proche d'un point écran, à moins de CLICK_REACH
+   * px ; null sinon. Distances au dessin : message = sa flèche et son
+   * libellé ; note = son cadre ; bloc = son bord, son bandeau de
+   * libellé et ses séparateurs (pas son intérieur, laissé à son
+   * contenu) ; participant = ses boîtes, puis sa ligne de vie avec une
+   * pénalité (une flèche qui y aboutit l'emporte). */
+  #nearestAt(zone: HTMLElement, clientX: number, clientY: number,
+    options: { participantsOnly?: boolean } = {}): string | null {
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (layout === null || svg === null) {
+      return null;
+    }
+    const origin = svg.getBoundingClientRect();
+    const px = clientX - origin.left;
+    const py = clientY - origin.top;
+    const toRect = (x1: number, y1: number, x2: number, y2: number) =>
+      Math.hypot(Math.max(x1 - px, 0, px - x2), Math.max(y1 - py, 0, py - y2));
+    let best: string | null = null;
+    let bestDistance = CLICK_REACH;
+    const consider = (id: string, distance: number) => {
+      if (distance < bestDistance) {
+        best = id;
+        bestDistance = distance;
+      }
+    };
+    if (!options.participantsOnly) {
+      for (const message of layout.messages) {
+        const left = message.self
+          ? message.fromX : Math.min(message.fromX, message.toX);
+        const right = message.self
+          ? message.fromX + SELF_LOOP_W
+          : Math.max(message.fromX, message.toX);
+        const bottom = message.y + (message.self ? SELF_LOOP_H : 3);
+        consider(message.id, toRect(left, message.labelTop, right, bottom));
+      }
+      for (const note of layout.notes) {
+        consider(note.id,
+          toRect(note.x, note.y, note.x + note.w, note.y + note.h));
+      }
+      for (const block of layout.blocks) {
+        const x2 = block.x + block.w;
+        const y2 = block.y + block.h;
+        const inside = px >= block.x && px <= x2
+          && py >= block.y && py <= y2;
+        let distance = inside
+          ? Math.min(px - block.x, x2 - px, py - block.y, y2 - py)
+          : toRect(block.x, block.y, x2, y2);
+        if (inside && py - block.y <= TAG_H) {
+          distance = 0; // bandeau du libellé
+        }
+        for (const separator of block.separators) {
+          if (inside && py >= separator.y - 3
+            && py <= separator.y + TAG_H) {
+            distance = 0; // séparateur et libellé de la branche
+          }
+        }
+        consider(block.id, distance);
+      }
+    }
+    const height = layout.lifelineTop - layout.headerY;
+    for (const column of layout.columns) {
+      const x1 = column.cx - column.boxW / 2;
+      const x2 = column.cx + column.boxW / 2;
+      consider(column.id, Math.min(
+        toRect(x1, layout.headerY, x2, layout.headerY + height),
+        toRect(x1, layout.footerY, x2, layout.footerY + height),
+        toRect(column.cx, layout.lifelineTop, column.cx, layout.footerY)
+          + LIFELINE_PENALTY));
+    }
+    return best;
+  }
+
+  /** Élément visé : celui touché directement s'il y en a un, sinon le
+   * plus proche. */
+  #itemAt(zone: HTMLElement, target: Element, clientX: number,
+    clientY: number): string | null {
+    const direct = target.closest('g[data-item-id]');
+    return direct !== null
+      ? direct.getAttribute('data-item-id')
+      : this.#nearestAt(zone, clientX, clientY);
+  }
+
+  /** Survol : curseur « main » et léger surlignage de l'élément que
+   * le clic sélectionnerait. */
+  #updateHover(zone: HTMLElement, target: Element, clientX: number,
+    clientY: number): void {
+    let id: string | null = null;
+    if (target.closest('.urban-sequence-props, .us-wrap-bar, '
+      + '.us-move-controls') === null) {
+      id = this.#pendingInsert !== null
+        ? (this.#participantFromTarget(target)
+          ?? this.#nearestAt(zone, clientX, clientY,
+            { participantsOnly: true }))
+        : this.#itemAt(zone, target, clientX, clientY);
+    }
+    zone.style.cursor = id === null ? '' : 'pointer';
+    if (id === this.#hoverId) {
+      return;
+    }
+    for (const node of zone.querySelectorAll('g.us-hover')) {
+      node.classList.remove('us-hover');
+    }
+    this.#hoverId = id;
+    if (id !== null) {
+      for (const node of zone.querySelectorAll(
+        `g[data-item-id="${ CSS.escape(id) }"]`)) {
+        node.classList.add('us-hover');
+      }
+    }
+  }
+
+  /** Ids sans doublon, dans l'ordre du document (participants
+   * d'abord). */
+  #inDocumentOrder(ids: string[]): string[] {
+    if (this.#doc === null) {
+      return [];
+    }
+    const wanted = new Set(ids);
+    const model = this.#doc.getModel();
+    return [ ...model.participants, ...model.items ]
+      .map((entry) => entry.id)
+      .filter((id) => wanted.has(id));
+  }
+
   #onDiagramClick(event: React.MouseEvent<HTMLDivElement>): void {
+    if (this.#suppressClick) {
+      this.#suppressClick = false;
+      return; // fin d'un lasso : la sélection est déjà faite
+    }
     if (this.#doc === null) {
       return;
     }
@@ -1817,7 +2238,9 @@ export class UrbanSequenceElement extends HTMLElement {
       return; // clic dans la fenêtre de propriétés
     }
     if (this.#pendingInsert !== null) {
-      const participant = this.#participantFromTarget(target);
+      const participant = this.#participantFromTarget(target)
+        ?? this.#nearestAt(event.currentTarget, event.clientX,
+          event.clientY, { participantsOnly: true });
       if (participant === null) {
         this.#pendingInsert = null; // clic dans le vide : annulation
         this.#render();
@@ -1843,9 +2266,14 @@ export class UrbanSequenceElement extends HTMLElement {
       });
       return;
     }
-    const group = target.closest('g[data-item-id]');
-    if (group === null) {
-      // clic dans le vide : désélection (items vide)
+    // l'élément le plus proche du clic (contrat :
+    // comportements.selection.clic), pas seulement celui sous le
+    // pointeur : dans un cadre, un message proche l'emporte sur le
+    // bord du cadre
+    const id = this.#itemAt(event.currentTarget, target,
+      event.clientX, event.clientY);
+    if (id === null) {
+      // clic loin de tout : désélection (items vide)
       this.#anchor = null;
       this.#applySelection([], { emit: true });
       return;
@@ -1856,7 +2284,6 @@ export class UrbanSequenceElement extends HTMLElement {
       x: Math.max(4, event.clientX - rect.left + 10),
       y: Math.max(4, event.clientY - rect.top + 10)
     };
-    const id = group.getAttribute('data-item-id') as string;
     let next: string[];
     if (event.ctrlKey || event.metaKey) {
       next = this.#selection.includes(id)
