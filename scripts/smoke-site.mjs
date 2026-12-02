@@ -189,7 +189,7 @@ server.listen(0, async () => {
         x1: (client.left + client.right) / 2,
         y1: (client.top + client.bottom) / 2,
         x2: (api.left + api.right) / 2,
-        y2: svg.bottom - 70
+        y2: svg.bottom + 30 // sous tout le diagramme : en fin de diagramme
       };
     });
     const countBefore = await page.evaluate(() =>
@@ -203,10 +203,10 @@ server.listen(0, async () => {
       await page.evaluate((count) => {
         const editor = document.getElementById('editeur');
         const items = editor.getModel().items;
-        const created = items.at(-1);
-        return items.length === count + 1 && created.from === 'C'
-          && created.to === 'A'
-          && editor.getSelection()[0]?.id === created.id;
+        const created = items.find((item) =>
+          item.id === editor.getSelection()[0]?.id);
+        return items.length === count + 1 && created?.from === 'C'
+          && created.to === 'A' && items.at(-1) === created;
       }, countBefore));
     await page.click('#toolbox-hote');
 

@@ -167,9 +167,10 @@ comportements:
     lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne
   trace:
-    geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; relâché sur le participant de départ : message vers lui-même ; ailleurs ou Échap : rien ne change"
+    geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; relâché sur le participant de départ : message vers lui-même ; ailleurs, sans avoir glissé, ou Échap : rien ne change"
+    ecart: "appui maintenu (ou glissement) : les éléments sous la place d'insertion s'écartent d'environ 1 cm, la flèche provisoire se loge dans l'écart, qui suit le pointeur"
     disponibilite: quelle que soit la valeur de toolbox, jamais en readonly
-    coexistence: un appui dont l'élément le plus proche est un participant démarre un tracé ; depuis le vide, un lasso
+    coexistence: un appui sur la boîte d'un participant ou à quelques pixels de sa ligne de vie (hors flèche, note ou bloc touchés) démarre un tracé ; ailleurs dans le vide, un lasso
   deplacement:
     commandes: boutons ▲ ▼ près de l'élément sélectionné, flèches haut/bas du clavier
     blocs: au bord d'un bloc, l'élément en sort ou y entre ; une ligne de repère montre où il atterrira

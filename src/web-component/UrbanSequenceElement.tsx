@@ -20,7 +20,13 @@ import {
   type ErrorDetail
 } from '../errors.ts';
 import { fromPlantUml } from '../convert/fromPlantUml.ts';
-import { SequenceDocument, type UpdatePatch } from '../model/document.ts';
+import {
+  SequenceDocument,
+  type InsertPlace,
+  type RenderModel,
+  type RenderRow,
+  type UpdatePatch
+} from '../model/document.ts';
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
 import {
@@ -54,9 +60,16 @@ const LASSO_THRESHOLD = 5;
  * tracé (au moins une demi-boîte de participant). */
 const TRACE_REACH = 36;
 
-/** Demi-écart entre deux lignes du dessin : place du repère
- * d'insertion entre deux éléments. */
-const ROW_GAP_HALF = 7;
+/** Distance (px) à une ligne de vie sous laquelle un appui saisit le
+ * participant pour tracer un message. */
+const LIFELINE_GRAB = 8;
+
+/** Durée d'appui (ms) sur une ligne de vie avant que l'écart s'ouvre,
+ * signe que le tracé d'un message est prêt. */
+const HOLD_MS = 300;
+
+/** Identifiant de la ligne fantôme ouverte pendant un tracé. */
+const PHANTOM_ID = '__us-trace__';
 
 /** Tracé d'un message en cours : participant de départ, point d'appui
  * (écran), seuil franchi ou non. */
@@ -65,7 +78,16 @@ interface TraceState {
   pointerId: number;
   x: number;
   y: number;
+  /** Dernière position connue du pointeur (écran). */
+  lastX: number;
+  lastY: number;
+  /** Geste visible (maintien écoulé ou seuil franchi). */
   active: boolean;
+  /** Le pointeur a franchi le seuil au moins une fois : sans cela, le
+   * relâchement ne crée rien (un appui long seul n'ajoute pas de
+   * message). */
+  moved: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 /** Vue provisoire d'un tracé, en coordonnées de la zone du dessin. */
@@ -74,7 +96,6 @@ interface TraceView {
   x2: number;
   y: number;
   targetX: number | null;
-  slotY: number | null;
 }
 
 /** Portée d'un clic (px) : au-delà, le clic est dans le vide. */
@@ -183,10 +204,10 @@ const COMPONENT_CSS = `
   stroke-width: 3;
   opacity: 0.35;
 }
-.us-trace-slot {
-  stroke: var(--urban-sequence-accent, #0f5c55);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 3;
+/* ligne fantôme : elle ouvre l'écart, la flèche provisoire s'y loge */
+g[data-item-id="__us-trace__"] {
+  opacity: 0;
+  pointer-events: none;
 }
 .us-lasso {
   position: absolute;
@@ -677,9 +698,55 @@ function Toolbox(props: {
   );
 }
 
-/** Flèche provisoire d'un tracé : depuis la ligne de vie de départ
- * jusqu'au pointeur, ligne de vie visée en évidence, repère de la
- * place d'insertion. */
+/** Copie du modèle de rendu avec `row` insérée à `place` (après ou
+ * avant un élément, en fin de branche, sinon en fin de diagramme) :
+ * la mise en page ouvre alors l'écart de la ligne fantôme. */
+function withPhantomRow(model: RenderModel, place: InsertPlace & {
+  after?: string;
+}, row: RenderRow): RenderModel {
+  const insert = (rows: RenderRow[]): RenderRow[] | null => {
+    const index = rows.findIndex((entry) => entry.kind !== 'unknown'
+      && (entry.item.id === place.after || entry.item.id === place.before));
+    if (index !== -1) {
+      const at = rows[index].kind !== 'unknown'
+        && (rows[index] as Exclude<RenderRow, { kind: 'unknown' }>)
+          .item.id === place.after ? index + 1 : index;
+      return [ ...rows.slice(0, at), row, ...rows.slice(at) ];
+    }
+    let changed = false;
+    const next = rows.map((entry) => {
+      if (changed || entry.kind !== 'block') {
+        return entry;
+      }
+      const branches = entry.branches.map((branch, b) => {
+        if (changed) {
+          return branch;
+        }
+        if (place.into?.block === entry.item.id && place.into.branch === b) {
+          changed = true;
+          return { ...branch, rows: [ ...branch.rows, row ] };
+        }
+        const inner = insert(branch.rows);
+        if (inner !== null) {
+          changed = true;
+          return { ...branch, rows: inner };
+        }
+        return branch;
+      });
+      return changed ? { ...entry, branches } : entry;
+    });
+    return changed ? next : null;
+  };
+  const placed = place.after === undefined && place.before === undefined
+    && place.into === undefined
+    ? null
+    : insert(model.rows);
+  return { ...model, rows: placed ?? [ ...model.rows, row ] };
+}
+
+/** Flèche provisoire d'un tracé, logée dans l'écart ouvert : depuis
+ * la ligne de vie de départ jusqu'au destinataire (ou au pointeur),
+ * ligne de vie visée en évidence. */
 function TraceOverlay(props: { view: TraceView }) {
   const { view } = props;
   return (
@@ -690,16 +757,16 @@ function TraceOverlay(props: { view: TraceView }) {
           <path d="M0,0 L10,5 L0,10 z" className="us-trace-head" />
         </marker>
       </defs>
-      {view.slotY !== null && (
-        <line className="us-trace-slot" x1="0" x2="100%"
-          y1={view.slotY} y2={view.slotY} />
-      )}
       {view.targetX !== null && (
         <line className="us-trace-target" x1={view.targetX}
           x2={view.targetX} y1="0" y2="100%" />
       )}
-      <line className="us-trace-line" x1={view.x1} y1={view.y}
-        x2={view.x2} y2={view.y} markerEnd="url(#us-trace-head)" />
+      {Math.abs(view.x2 - view.x1) >= 6 && (
+        // pas de flèche de longueur nulle (pointe orpheline) au
+        // maintien, avant le glissement
+        <line className="us-trace-line" x1={view.x1} y1={view.y}
+          x2={view.x2} y2={view.y} markerEnd="url(#us-trace-head)" />
+      )}
     </svg>
   );
 }
@@ -1207,7 +1274,11 @@ export class UrbanSequenceElement extends HTMLElement {
   /** Tracé d'un message en cours (appui sur un participant). */
   #trace: TraceState | null = null;
   #traceView: TraceView | null = null;
-  #traceKey: ((event: KeyboardEvent) => void) | null = null;
+  #traceEscape: ((event: KeyboardEvent) => void) | null = null;
+  /** Mise en page avec la ligne fantôme, et la place qu'elle occupe. */
+  #traceLayout: Layout | null = null;
+  #tracePlaceKey: string | null = null;
+  #tracePlace: (InsertPlace & { after?: string }) | null = null;
 
   constructor() {
     super();
@@ -2035,19 +2106,34 @@ export class UrbanSequenceElement extends HTMLElement {
           + '.us-move-controls') !== null) {
         return;
       }
-      // un appui dont l'élément le plus proche est un participant
+      // un appui sur la boîte ou la ligne de vie d'un participant
       // démarre un tracé de message ; depuis le vide, un lasso — les
       // deux gestes ne se confondent jamais
-      const hit = this.#itemAt(zone, target, event.clientX, event.clientY);
-      if (hit !== null && this.#isParticipant(hit)) {
+      const hit = this.#participantGrab(zone, target, event.clientX,
+        event.clientY);
+      if (hit !== null) {
         if (!this.readonly) {
-          this.#trace = {
+          const trace: TraceState = {
             from: hit,
             pointerId: event.pointerId,
             x: event.clientX,
             y: event.clientY,
-            active: false
+            lastX: event.clientX,
+            lastY: event.clientY,
+            active: false,
+            moved: false,
+            timer: null
           };
+          // maintien sans bouger : l'écart s'ouvre pour montrer que le
+          // tracé est prêt
+          trace.timer = setTimeout(() => {
+            trace.timer = null;
+            if (this.#trace === trace && !trace.active) {
+              this.#activateTrace(zone);
+              this.#updateTrace(zone);
+            }
+          }, HOLD_MS);
+          this.#trace = trace;
         }
         return;
       }
@@ -2150,75 +2236,80 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#render();
   }
 
+  /** Participant saisi par un appui : sa boîte touchée, ou sa ligne
+   * de vie à moins de LIFELINE_GRAB px (sauf si l'appui touche une
+   * flèche, une note ou un bloc dessinés par-dessus). */
+  #participantGrab(zone: HTMLElement, target: Element, clientX: number,
+    clientY: number): string | null {
+    const direct = target.closest('g[data-item-id]');
+    if (direct !== null) {
+      const id = direct.getAttribute('data-item-id') as string;
+      return this.#isParticipant(id) ? id : null;
+    }
+    const lifeline = target.closest('[data-participant]');
+    if (lifeline !== null) {
+      return lifeline.getAttribute('data-participant');
+    }
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (layout === null || svg === null) {
+      return null;
+    }
+    const origin = svg.getBoundingClientRect();
+    const px = clientX - origin.left;
+    const py = clientY - origin.top;
+    if (py < layout.lifelineTop || py > layout.footerY) {
+      return null;
+    }
+    let best: string | null = null;
+    let bestDistance = LIFELINE_GRAB;
+    for (const column of layout.columns) {
+      const distance = Math.abs(px - column.cx);
+      if (distance <= bestDistance) {
+        best = column.id;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
   #isParticipant(id: string): boolean {
     return this.#doc !== null && this.#doc.getModel().participants
       .some((participant) => participant.id === id);
   }
 
   /** Tracé d'un message (contrat : comportements.trace) : appui sur un
-   * participant, glissement au-delà du seuil, relâchement sur le
-   * destinataire → message inséré à la hauteur du relâchement, puis
-   * sélectionné. Relâché ailleurs, ou Échap : rien ne change. */
+   * participant, puis maintien (HOLD_MS) ou glissement au-delà du
+   * seuil : une ligne fantôme s'ouvre dans le dessin à la place
+   * d'insertion (les éléments du dessous s'écartent d'environ 1 cm),
+   * la flèche provisoire s'y loge ; relâchement sur le destinataire →
+   * message inséré là, puis sélectionné. Relâché ailleurs, sans avoir
+   * glissé, ou Échap : rien ne change. */
   #onTracePointer(event: React.PointerEvent<HTMLDivElement>,
     zone: HTMLElement): void {
     const trace = this.#trace as TraceState;
-    const svg = zone.querySelector('svg');
-    const layout = this.#lastLayout;
     if (event.type === 'pointermove') {
-      if (!trace.active && Math.hypot(event.clientX - trace.x,
-        event.clientY - trace.y) < LASSO_THRESHOLD) {
+      trace.lastX = event.clientX;
+      trace.lastY = event.clientY;
+      if (Math.hypot(event.clientX - trace.x, event.clientY - trace.y)
+        >= LASSO_THRESHOLD) {
+        trace.moved = true;
+      }
+      if (!trace.active && !trace.moved) {
         return;
       }
       if (!trace.active) {
-        trace.active = true;
-        try {
-          zone.setPointerCapture(event.pointerId);
-        } catch {
-          // pointeur synthétique : sans capture
-        }
-        this.#traceKey = (key: KeyboardEvent) => {
-          if (key.key === 'Escape') {
-            key.preventDefault();
-            this.#endTrace();
-            this.#suppressClick = true;
-            this.#render();
-          }
-        };
-        window.addEventListener('keydown', this.#traceKey, true);
-        this.#clearHover(zone);
-        zone.style.cursor = 'crosshair';
+        this.#activateTrace(zone);
       }
-      if (svg === null || layout === null) {
-        return;
-      }
-      const origin = svg.getBoundingClientRect();
-      const box = zone.getBoundingClientRect();
-      const px = event.clientX - origin.left;
-      const py = event.clientY - origin.top;
-      const dx = origin.left - box.left;
-      const dy = origin.top - box.top;
-      const from = layout.columns.find((column) => column.id === trace.from);
-      const target = this.#columnAt(px);
-      const slot = this.#dropSlotY(py);
-      this.#traceView = {
-        x1: (from?.cx ?? px) + dx,
-        x2: event.clientX - box.left,
-        y: event.clientY - box.top,
-        targetX: target === null ? null : target.cx + dx,
-        slotY: slot === null ? null : slot + dy
-      };
-      if (this.#lassoFrame === 0) {
-        this.#lassoFrame = requestAnimationFrame(() => {
-          this.#lassoFrame = 0;
-          this.#render();
-        });
-      }
+      this.#updateTrace(zone);
       return;
     }
     // pointerup / pointercancel
-    const wasActive = trace.active;
+    const { active, moved, from } = trace;
+    const layout = this.#traceLayout ?? this.#lastLayout;
+    const place = this.#tracePlace;
     this.#endTrace();
-    if (!wasActive) {
+    if (!active) {
       return; // simple clic sur le participant : géré par onClick
     }
     this.#suppressClick = true;
@@ -2226,17 +2317,19 @@ export class UrbanSequenceElement extends HTMLElement {
       this.#suppressClick = false;
     }, 0);
     zone.style.cursor = '';
-    if (event.type === 'pointerup' && svg !== null && layout !== null
-      && this.#doc !== null && !this.readonly) {
+    const svg = zone.querySelector('svg');
+    if (event.type === 'pointerup' && moved && svg !== null
+      && layout !== null && this.#doc !== null && !this.readonly) {
       const origin = svg.getBoundingClientRect();
-      const target = this.#columnAt(event.clientX - origin.left);
+      const target = this.#columnAt(event.clientX - origin.left, layout);
       if (target !== null) {
         const id = this.#doc.insertMessage({
-          from: trace.from,
+          from,
           to: target.id,
           label: 'message',
           arrow: 'solid-arrow',
-          ...this.#dropPlace(event.clientY - origin.top)
+          // la place affichée par l'écart au moment du relâchement
+          ...(place ?? this.#dropPlace(event.clientY - origin.top))
         });
         this.#afterStructuralChange();
         const box = zone.getBoundingClientRect();
@@ -2253,15 +2346,135 @@ export class UrbanSequenceElement extends HTMLElement {
         return;
       }
     }
-    this.#render();
+    this.#refreshDiagram(false); // le dessin sans la ligne fantôme
+  }
+
+  /** Démarre le geste visible : capture du pointeur, Échap, curseur. */
+  #activateTrace(zone: HTMLElement): void {
+    const trace = this.#trace as TraceState;
+    trace.active = true;
+    if (trace.timer !== null) {
+      clearTimeout(trace.timer);
+      trace.timer = null;
+    }
+    try {
+      zone.setPointerCapture(trace.pointerId);
+    } catch {
+      // pointeur synthétique ou déjà relâché : sans capture
+    }
+    this.#traceEscape = (key: KeyboardEvent) => {
+      if (key.key === 'Escape') {
+        key.preventDefault();
+        this.#endTrace();
+        this.#suppressClick = true;
+        zone.style.cursor = '';
+        this.#refreshDiagram(false);
+      }
+    };
+    window.addEventListener('keydown', this.#traceEscape, true);
+    this.#clearHover(zone);
+    zone.style.cursor = 'crosshair';
+  }
+
+  /** Ligne fantôme à la place d'insertion sous le pointeur, puis
+   * flèche provisoire dans l'écart ouvert. */
+  #updateTrace(zone: HTMLElement): void {
+    const trace = this.#trace as TraceState;
+    const svg = zone.querySelector('svg');
+    const base = this.#lastLayout;
+    if (svg === null || base === null || this.#doc === null) {
+      return;
+    }
+    let origin = svg.getBoundingClientRect();
+    // ordonnée ramenée au dessin SANS écart : dans l'écart, la place
+    // ne bouge pas ; en dessous, on retire la hauteur de l'écart — la
+    // place ne dépend pas de l'écart qu'elle ouvre (pas d'oscillation)
+    let py = trace.lastY - origin.top;
+    const shownPhantom = this.#traceLayout?.messages
+      .find((shape) => shape.id === PHANTOM_ID);
+    if (this.#traceLayout !== null && shownPhantom !== undefined) {
+      const gap = this.#traceLayout.height - base.height;
+      const top = shownPhantom.labelTop;
+      if (py >= top + gap) {
+        py -= gap;
+      } else if (py > top) {
+        py = top;
+      }
+    }
+    const place = this.#dropPlace(py, base);
+    const key = JSON.stringify(place);
+    if (key !== this.#tracePlaceKey) {
+      this.#tracePlaceKey = key;
+      this.#tracePlace = place;
+      this.#traceLayout = layoutDiagram(
+        withPhantomRow(this.#doc.getRenderModel(), place,
+          this.#phantomRow(trace.from)),
+        effectiveFontFamily(this), measure);
+      if (this.#traceLayout !== null) {
+        this.#state = {
+          kind: 'diagram',
+          svg: renderSvg(this.#traceLayout, livePalette(),
+            new Set(this.#selection))
+        };
+      }
+    }
+    const layout = this.#traceLayout ?? base;
+    const phantom = layout.messages.find((shape) => shape.id === PHANTOM_ID);
+    origin = svg.getBoundingClientRect();
+    const box = zone.getBoundingClientRect();
+    const dx = origin.left - box.left;
+    const dy = origin.top - box.top;
+    const from = layout.columns.find((column) => column.id === trace.from);
+    const target = this.#columnAt(trace.lastX - origin.left, layout);
+    const y = (phantom?.y ?? trace.lastY - origin.top) + dy;
+    this.#traceView = {
+      x1: (from?.cx ?? 0) + dx,
+      x2: target !== null && target.id !== trace.from
+        ? target.cx + dx
+        : trace.lastX - box.left,
+      y,
+      targetX: target === null ? null : target.cx + dx
+    };
+    if (this.#lassoFrame === 0) {
+      this.#lassoFrame = requestAnimationFrame(() => {
+        this.#lassoFrame = 0;
+        this.#render();
+      });
+    }
+  }
+
+  /** Ligne fantôme : un message sans texte visible (une ligne de
+   * haut, ~1 cm) vers un voisin, pour ne pas déplacer les colonnes. */
+  #phantomRow(from: string): RenderRow {
+    const participants = this.#doc?.getModel().participants ?? [];
+    const other = participants.find((participant) => participant.id !== from);
+    return {
+      kind: 'message',
+      item: {
+        kind: 'message',
+        id: PHANTOM_ID,
+        from,
+        to: other?.id ?? from,
+        arrow: 'solid-arrow',
+        label: '\u00a0',
+        number: null,
+        extend: {}
+      }
+    };
   }
 
   #endTrace(): void {
+    if (this.#trace?.timer != null) {
+      clearTimeout(this.#trace.timer);
+    }
     this.#trace = null;
     this.#traceView = null;
-    if (this.#traceKey !== null) {
-      window.removeEventListener('keydown', this.#traceKey, true);
-      this.#traceKey = null;
+    this.#traceLayout = null;
+    this.#tracePlaceKey = null;
+    this.#tracePlace = null;
+    if (this.#traceEscape !== null) {
+      window.removeEventListener('keydown', this.#traceEscape, true);
+      this.#traceEscape = null;
     }
   }
 
@@ -2274,8 +2487,8 @@ export class UrbanSequenceElement extends HTMLElement {
 
   /** Participant dont la ligne de vie est sous le pointeur (abscisse
    * dans le dessin), avec une tolérance d'une demi-boîte. */
-  #columnAt(px: number): Layout['columns'][number] | null {
-    const layout = this.#lastLayout;
+  #columnAt(px: number, layout: Layout | null = this.#lastLayout)
+    : Layout['columns'][number] | null {
     if (layout === null) {
       return null;
     }
@@ -2291,21 +2504,20 @@ export class UrbanSequenceElement extends HTMLElement {
   }
 
   /** Place dans l'ordre du diagramme d'un message relâché à l'ordonnée
-   * `py` (dessin) : dans la branche de bloc qui contient `py`, après
-   * l'élément au-dessus, sinon avant celui au-dessous, sinon dans la
-   * branche vide ; au niveau du diagramme, fin par défaut. */
-  #dropPlace(py: number): {
+   * `py` (dessin `layout`, ligne fantôme ignorée) : dans la branche de
+   * bloc qui contient `py`, après l'élément au-dessus, sinon avant
+   * celui au-dessous, sinon dans la branche vide ; au niveau du
+   * diagramme, fin par défaut. */
+  #dropPlace(py: number, layout: Layout | null = this.#lastLayout): InsertPlace & {
     after?: string;
-    before?: string;
-    into?: { block: string; branch: number };
   } {
-    const found = this.#dropContainer(py);
+    const found = this.#dropContainer(py, layout);
     if (found === null) {
       return {};
     }
     const { children, into } = found;
     const above = children.filter((id) => {
-      const extent = this.#extentOf(id);
+      const extent = this.#extentOf(id, layout);
       return extent !== null && (extent.top + extent.bottom) / 2 < py;
     });
     if (above.length > 0) {
@@ -2317,34 +2529,12 @@ export class UrbanSequenceElement extends HTMLElement {
     return into === null ? {} : { into };
   }
 
-  /** Ordonnée du repère d'insertion pour `py` (dessin). */
-  #dropSlotY(py: number): number | null {
-    const layout = this.#lastLayout;
-    const found = this.#dropContainer(py);
-    if (layout === null || found === null) {
-      return null;
-    }
-    const place = this.#dropPlace(py);
-    if (place.after !== undefined) {
-      return (this.#extentOf(place.after)?.bottom ?? py) + ROW_GAP_HALF;
-    }
-    if (place.before !== undefined) {
-      return (this.#extentOf(place.before)?.top ?? py) - ROW_GAP_HALF;
-    }
-    if (found.top !== null) {
-      return found.top + ROW_GAP_HALF;
-    }
-    return layout.lifelineTop + ROW_GAP_HALF;
-  }
-
   /** Conteneur (niveau du diagramme ou branche de bloc) qui contient
    * l'ordonnée `py`, avec ses enfants dans l'ordre du document. */
-  #dropContainer(py: number): {
+  #dropContainer(py: number, layout: Layout | null): {
     children: string[];
     into: { block: string; branch: number } | null;
-    top: number | null;
   } | null {
-    const layout = this.#lastLayout;
     if (layout === null || this.#doc === null) {
       return null;
     }
@@ -2361,7 +2551,6 @@ export class UrbanSequenceElement extends HTMLElement {
       .filter((item) => !nested.has(item.id))
       .map((item) => item.id);
     let into: { block: string; branch: number } | null = null;
-    let top: number | null = null;
     for (;;) {
       const block = children
         .map((id) => layout.blocks.find((shape) => shape.id === id))
@@ -2371,7 +2560,7 @@ export class UrbanSequenceElement extends HTMLElement {
         ? undefined
         : model.items.find((entry) => entry.id === block.id);
       if (block === undefined || item?.kind !== 'block') {
-        return { children, into, top };
+        return { children, into };
       }
       let branch = 0;
       block.separators.forEach((separator, index) => {
@@ -2379,17 +2568,14 @@ export class UrbanSequenceElement extends HTMLElement {
           branch = index + 1;
         }
       });
-      top = branch === 0
-        ? block.y + TAG_H
-        : block.separators[branch - 1].y + TAG_H;
       into = { block: block.id, branch };
       children = [ ...(item.branches[branch]?.children ?? []) ];
     }
   }
 
-  /** Étendue verticale d'un élément dans le dessin. */
-  #extentOf(id: string): { top: number; bottom: number } | null {
-    const layout = this.#lastLayout;
+  /** Étendue verticale d'un élément dans le dessin `layout`. */
+  #extentOf(id: string, layout: Layout | null)
+    : { top: number; bottom: number } | null {
     if (layout === null) {
       return null;
     }
