@@ -95,14 +95,15 @@ describe('lasso', () => {
   it('des messages contenus dans un bloc non contenu sont sélectionnés', () => {
     const first = rectOf('m-91c2');
     const second = rectOf('m-0b44');
-    drag(Math.min(first.left, second.left) - 2, first.top - 2,
+    // départ à plus de 8 px de la ligne de vie (sinon : tracé)
+    drag(Math.min(first.left, second.left) - 16, first.top - 2,
       Math.max(first.right, second.right) + 2, second.bottom + 2);
     expect(selected()).toEqual([ 'm-91c2', 'm-0b44' ]);
   });
 
   it('affiche le rectangle pendant le glissement, plus après', async () => {
     const r = rectOf('m-7f3a');
-    pointer('pointerdown', r.left - 4, r.top - 4);
+    pointer('pointerdown', r.left - 16, r.top - 4);
     pointer('pointermove', r.right + 4, r.bottom + 4);
     await until(() => element.shadowRoot.querySelector('.us-lasso'));
     pointer('pointerup', r.right + 4, r.bottom + 4);

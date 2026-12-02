@@ -18,10 +18,15 @@ compatible) :
   **quelle que soit `toolbox`** (Ossie monte le composant avec
   `toolbox="none"` et ne pouvait plus ajouter de message), jamais en
   lecture seule ;
-- pendant le geste : flèche provisoire, ligne de vie visée en
-  évidence, repère de la place d'insertion ;
-- un appui le plus proche d'un participant démarre un tracé, depuis
-  le vide un lasso : les deux gestes ne se confondent pas ;
+- **appui maintenu** sur une ligne de vie (300 ms) ou début de
+  glissement : les éléments sous la place d'insertion **s'écartent
+  d'environ 1 cm** (une ligne fantôme s'ouvre dans la mise en page, les
+  blocs s'agrandissent), la flèche provisoire s'y loge et l'écart suit
+  le pointeur ; la ligne de vie visée est mise en évidence. Un appui
+  long relâché sans glisser n'ajoute rien ;
+- un appui sur la boîte d'un participant ou à moins de 8 px de sa
+  ligne de vie démarre un tracé, ailleurs dans le vide un lasso : les
+  deux gestes ne se confondent pas ;
 - fixture `18-messages-traces.mmd` : parité des parseurs TypeScript
   et Python vérifiée.
 

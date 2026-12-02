@@ -66,7 +66,9 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
 - **Lasso** : glisser depuis le vide sélectionne les éléments
   entièrement contenus (Ctrl/Maj ajoute).
 - **Tracer un message** : appuyer sur un participant (sa boîte ou sa
-  ligne de vie) et tirer jusqu'au destinataire. Le message `->>` est
+  ligne de vie) — en maintenant l'appui, les éléments du dessous
+  s'écartent d'environ 1 cm pour montrer où le message arrivera — et
+  tirer jusqu'au destinataire. Le message `->>` est
   inséré à la hauteur du relâchement — dans la branche de bloc visée —
   puis sélectionné (l'hôte reçoit `urban-sequence-select` et affiche
   sa grille). Relâché sur le participant de départ : message vers
@@ -74,9 +76,9 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
   Libellé par défaut : « message », comme l'outil de la boîte à
   outils — un libellé vide laisserait une flèche sans texte, difficile
   à viser pour la renommer.
-- Un appui dont l'élément le plus proche est un participant démarre
-  un tracé ; depuis le vide, un lasso : les deux gestes ne se
-  confondent jamais.
+- Un appui sur la boîte d'un participant ou à quelques pixels de sa
+  ligne de vie démarre un tracé ; ailleurs dans le vide, un lasso :
+  les deux gestes ne se confondent jamais.
 
 ## Contrat
 

@@ -80,7 +80,9 @@ function trace(from, x, y, { escape = false } = {}) {
   const startX = (box.left + box.right) / 2;
   const startY = (box.top + box.bottom) / 2;
   pointer(headerOf(from), 'pointerdown', startX, startY);
-  pointer(svg(), 'pointermove', startX + 20, startY + 20);
+  // premier pas déjà à la hauteur visée : l'écart s'ouvre là, comme
+  // pour un geste continu
+  pointer(svg(), 'pointermove', startX + 20, y);
   pointer(svg(), 'pointermove', x, y);
   if (escape) {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -92,7 +94,8 @@ function trace(from, x, y, { escape = false } = {}) {
 }
 
 const lastItem = () => element.getModel().items.at(-1);
-const bottomY = () => svg().getBoundingClientRect().bottom - 60;
+/** Sous tout le diagramme : fin du diagramme. */
+const bottomY = () => svg().getBoundingClientRect().bottom + 40;
 
 describe('tracer un message', () => {
   it('toolbox="none" : de C vers A crée C->>A, un seul changement, puis la sélection', () => {
@@ -221,4 +224,51 @@ describe('tracer un message', () => {
     expect(other.getModel()).toEqual(element.getModel());
     other.remove();
   });
+
+  it('appui maintenu sur la ligne de vie : le dessous s’écarte d’environ 1 cm, relâché sans glisser rien ne change', async () => {
+    const before = element.getSource().mermaid;
+    const top0 = frameOf('b-2k9d').top;
+    const y = (lineOf('m-7f3a').bottom + top0) / 2;
+    pointer(svg(), 'pointerdown', lifeX('C'), y);
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    await until(() => root().querySelector('.us-trace'));
+    const shift = frameOf('b-2k9d').top - top0;
+    expect(shift).toBeGreaterThan(30);
+    expect(shift).toBeLessThan(45);
+    pointer(svg(), 'pointerup', lifeX('C'), y);
+    zone().dispatchEvent(new MouseEvent('click', {
+      bubbles: true, composed: true, cancelable: true,
+      clientX: lifeX('C'), clientY: y
+    }));
+    expect(element.getSource().mermaid).toBe(before);
+    expect(changes).toBe(0);
+    await until(() => !root().querySelector('.us-trace'));
+    expect(Math.abs(frameOf('b-2k9d').top - top0)).toBeLessThan(1);
+  });
+
+  it('l’écart suit le pointeur : sous le bloc, le bloc revient à sa place', async () => {
+    const top0 = frameOf('b-2k9d').top;
+    const bottom0 = frameOf('b-2k9d').bottom;
+    const y = (lineOf('m-7f3a').bottom + top0) / 2;
+    pointer(svg(), 'pointerdown', lifeX('C'), y);
+    pointer(svg(), 'pointermove', lifeX('C') + 10, y);
+    await until(() => frameOf('b-2k9d').top - top0 > 30);
+    pointer(svg(), 'pointermove', lifeX('C'), bottom0 + 60);
+    await until(() => Math.abs(frameOf('b-2k9d').top - top0) < 1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    pointer(svg(), 'pointerup', lifeX('C'), bottom0 + 60);
+  });
+
+  it('appui sur la ligne de vie entre deux éléments puis glissement : inséré à cette place', () => {
+    const y = (lineOf('m-7f3a').bottom + frameOf('b-2k9d').top) / 2;
+    pointer(svg(), 'pointerdown', lifeX('C'), y);
+    pointer(svg(), 'pointermove', lifeX('C') + 20, y + 2);
+    pointer(svg(), 'pointermove', lifeX('A'), y + 2);
+    pointer(svg(), 'pointerup', lifeX('A'), y + 2);
+    const ids = element.getModel().items.map((item) => item.id);
+    const created = element.getSelection()[0].id;
+    expect(ids.indexOf(created)).toBe(ids.indexOf('m-7f3a') + 1);
+    expect(element.getModel().items[ids.indexOf(created)].from).toBe('C');
+  });
 });
+
