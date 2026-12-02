@@ -1,0 +1,11 @@
+version: 1
+items:
+  A:
+    description: |
+      API **commandes** — point d'entrée unique du domaine.
+  m-7f3a:
+    description: |
+      Création d'une commande depuis le panier validé.
+  b-2k9d:
+    description: |
+      La disponibilité du stock est vérifiée **avant** tout débit.
