@@ -1,9 +1,11 @@
 name: Pages
 
 on:
+  # main seulement : l'environnement github-pages refuse les
+  # déploiements depuis une étiquette, et une étiquette de version
+  # pointe un commit de main déjà déployé
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
