@@ -198,6 +198,7 @@ comportements:
     condition: éléments continus et de même niveau, sinon la commande est grisée
   texte:
     libelle: le texte court (label) s'édite dans la fenêtre de propriétés et reste dans le Mermaid
+    double_clic: "double-clic sur une étiquette (message, nom d'un participant, note, condition d'une branche de bloc) : champ de saisie posé dessus ; Entrée ou quitter le champ valide, Échap annule ; un participant ne peut pas être vidé, un participant implicite reçoit sa déclaration (ordre des participants gardé) ; pas en readonly"
     description: le Markdown s'édite via le délégué textEditor et va dans l'annexe
   boite_a_outils:
     contenu: participant, acteur, message, réponse, note, blocs

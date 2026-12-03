@@ -6,6 +6,23 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Double-clic sur une étiquette (contrat : `comportements.texte.double_clic`,
+ajout compatible) :
+
+- un champ de saisie se pose sur le texte d'un message, le nom d'un
+  participant, le texte d'une note ou la condition d'une branche de
+  bloc (`alt`, `else`, `loop`…) ; Entrée ou quitter le champ valide,
+  Échap annule (aucun événement) ; une seule ligne du Mermaid change ;
+- participant : un nom vide est refusé ; un participant implicite
+  reçoit sa déclaration `participant X as Nom` sans changer l'ordre
+  des participants (les implicites qui le précèdent sont déclarés avec
+  lui) ; les messages gardent l'identifiant ;
+- la modification passe par `update` : événement de changement,
+  annuler / rétablir, fenêtre de propriétés à jour ;
+- `;` et `#` sont écrits tels quels (le parseur les relit à
+  l'identique) ; leur compatibilité avec Mermaid.js relève du ticket
+  « Export Mermaid : version compatible ».
+
 Annuler / rétablir (contrat : `undo()`, `redo()`, `canUndo`,
 `canRedo`, `undoDepth` / attribut `undo-depth`, événement
 `urban-sequence-history`, `comportements.annulation` — ajouts

@@ -1073,8 +1073,13 @@ export class SequenceDocument {
       hasAs: label !== alias,
       dirty: false
     };
-    // position : avant le (index)-ième participant déclaré, sinon
-    // après la dernière déclaration (ou l'en-tête / autonumber)
+    this.#placeDeclaration(node, options.index);
+  }
+
+  /** Range une déclaration : avant le (index)-ième participant
+   * déclaré, sinon après la dernière déclaration (ou l'en-tête /
+   * autonumber). */
+  #placeDeclaration(node: ParticipantNode, index?: number): void {
     const declarations: number[] = [];
     let headerIndex = 0;
     for (let i = 0; i < this.#nodes.length; i++) {
@@ -1088,17 +1093,50 @@ export class SequenceDocument {
       }
     }
     let position: number;
-    if (options.index !== undefined
-      && options.index >= 0 && options.index < declarations.length) {
-      position = declarations[options.index];
+    if (index !== undefined && index >= 0 && index < declarations.length) {
+      position = declarations[index];
     } else if (declarations.length > 0) {
       position = declarations[declarations.length - 1] + 1;
     } else {
       position = headerIndex + 1;
     }
     this.#nodes.splice(position, 0, node);
-    this.#index.set(alias, node);
+    this.#index.set(node.alias, node);
     this.#modified = true;
+  }
+
+  /** Déclare un participant implicite (ligne `participant <id>`) sans
+   * changer l'ordre des participants : déclarés d'abord, implicites
+   * ensuite, donc les implicites qui le précèdent sont déclarés avec
+   * lui, dans l'ordre. Sans effet s'il est déjà déclaré. */
+  declareParticipant(id: string): void {
+    if (this.isDeclaredParticipant(id)) {
+      return;
+    }
+    const order = this.getModel().participants
+      .map((participant) => participant.id);
+    if (!order.includes(id)) {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `participant inconnu : « ${ id } »`, { id });
+    }
+    const indent = this.#bodyIndent();
+    for (const alias of order) {
+      if (!this.isDeclaredParticipant(alias)) {
+        this.#placeDeclaration({
+          kind: 'participant',
+          raw: `${ indent }participant ${ alias }`,
+          indent,
+          keyword: 'participant',
+          alias,
+          label: alias,
+          hasAs: false,
+          dirty: false
+        });
+      }
+      if (alias === id) {
+        break;
+      }
+    }
   }
 
   /** Vérifie qu'un participant existe (déclaré ou implicite). */

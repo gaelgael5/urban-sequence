@@ -76,6 +76,9 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
   Libellé par défaut : « message », comme l'outil de la boîte à
   outils — un libellé vide laisserait une flèche sans texte, difficile
   à viser pour la renommer.
+- **Double-clic sur une étiquette** (message, nom d'un participant,
+  note, condition d'un bloc) : le libellé s'édite sur place ; Entrée
+  ou clic ailleurs valide, Échap annule.
 - **Annuler / rétablir** : Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z ou Ctrl+Y quand
   le dessin a le focus, ou les boutons ↶ ↷ de la barre d'édition. Un
   hôte avec sa propre boîte à outils (`toolbox="none"`) appelle

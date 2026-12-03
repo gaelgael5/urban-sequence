@@ -33,6 +33,7 @@ import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
 import {
   layoutDiagram,
+  LINE_H,
   SELF_LOOP_H,
   SELF_LOOP_W,
   TAG_H,
@@ -79,6 +80,24 @@ const HOLD_MS = 300;
 
 /** Identifiant de la ligne fantôme ouverte pendant un tracé. */
 const PHANTOM_ID = '__us-trace__';
+
+/** Champ d'édition d'un libellé, en coordonnées de la zone du dessin. */
+interface LabelEditView {
+  key: string;
+  value: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** Libellé en cours d'édition : l'élément, et la branche d'un bloc. */
+interface LabelEditState {
+  id: string;
+  kind: Item['kind'];
+  branch: number;
+  view: LabelEditView;
+}
 
 /** Tracé d'un message en cours : participant de départ, point d'appui
  * (écran), seuil franchi ou non. */
@@ -217,6 +236,19 @@ const COMPONENT_CSS = `
 g[data-item-id="__us-trace__"] {
   opacity: 0;
   pointer-events: none;
+}
+.us-label-editor {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  font: 13px/1.2 var(--urban-sequence-font-family, system-ui, sans-serif);
+  padding: 2px 6px;
+  border: 1.5px solid var(--urban-sequence-accent, #0f5c55);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  outline: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 .us-lasso {
   position: absolute;
@@ -709,6 +741,54 @@ function Toolbox(props: {
   );
 }
 
+/** Champ de saisie posé sur une étiquette (double-clic) : Entrée
+ * valide, Échap annule, quitter le champ valide. */
+function LabelEditor(props: {
+  view: LabelEditView;
+  onCommit: (value: string) => void;
+  onCancel: () => void;
+}) {
+  const [ value, setValue ] = React.useState(props.view.value);
+  const done = React.useRef(false);
+  const ref = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = (commit: boolean) => {
+    if (done.current) {
+      return;
+    }
+    done.current = true;
+    if (commit) {
+      props.onCommit(value);
+    } else {
+      props.onCancel();
+    }
+  };
+  const { left, top, width, height } = props.view;
+  return (
+    <input ref={ref} className="us-label-editor" value={value}
+      aria-label="Libellé"
+      style={{ left, top, width, height }}
+      onChange={(event) => setValue(event.target.value)}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onBlur={() => finish(true)}
+      onKeyDown={(event) => {
+        event.stopPropagation(); // ni Échap ni Suppr pour le dessin
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          finish(true);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          finish(false);
+        }
+      }} />
+  );
+}
+
 /** Copie du modèle de rendu avec `row` insérée à `place` (après ou
  * avant un élément, en fin de branche, sinon en fin de diagramme) :
  * la mise en page ouvre alors l'écart de la ligne fantôme. */
@@ -1078,6 +1158,11 @@ function View(props: {
   history: { canUndo: boolean; canRedo: boolean };
   onUndo: () => void;
   onRedo: () => void;
+  /** Édition d'un libellé sur le dessin (double-clic). */
+  labelEdit: LabelEditView | null;
+  onLabelCommit: (value: string) => void;
+  onLabelCancel: () => void;
+  onDiagramDoubleClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
@@ -1173,6 +1258,7 @@ function View(props: {
         <div className="urban-sequence-scroll">
           <div className="urban-sequence-diagram-zone"
             onClick={props.onDiagramClick}
+            onDoubleClick={props.onDiagramDoubleClick}
             onPointerDown={props.onDiagramPointer}
             onPointerMove={props.onDiagramPointer}
             onPointerUp={props.onDiagramPointer}
@@ -1200,6 +1286,11 @@ function View(props: {
               <div className="us-lasso" style={props.lasso} />
             )}
             {props.trace !== null && <TraceOverlay view={props.trace} />}
+            {props.labelEdit !== null && (
+              <LabelEditor key={props.labelEdit.key} view={props.labelEdit}
+                onCommit={props.onLabelCommit}
+                onCancel={props.onLabelCancel} />
+            )}
             {props.propsWindow !== null && props.windowItem !== null && (
               <PropertyWindow
                 item={props.windowItem}
@@ -1308,6 +1399,8 @@ export class UrbanSequenceElement extends HTMLElement {
   #lastOrigin: 'edit' | 'source' = 'edit';
   #lastRecordAt = 0;
   #restoring = false;
+  /** Libellé en cours d'édition sur le dessin (double-clic). */
+  #labelEdit: LabelEditState | null = null;
   #historyEmitted = { canUndo: false, canRedo: false };
   /** Tracé d'un message en cours (appui sur un participant). */
   #trace: TraceState | null = null;
@@ -1424,6 +1517,13 @@ export class UrbanSequenceElement extends HTMLElement {
         lasso={this.#lassoView}
         trace={this.#traceView}
         history={{ canUndo: this.canUndo, canRedo: this.canRedo }}
+        labelEdit={this.#labelEdit === null ? null : this.#labelEdit.view}
+        onLabelCommit={(value) => this.#commitLabel(value)}
+        onLabelCancel={() => {
+          this.#labelEdit = null;
+          this.#render();
+        }}
+        onDiagramDoubleClick={(event) => this.#onDiagramDoubleClick(event)}
         onUndo={() => this.undo()}
         onRedo={() => this.redo()}
         onDiagramPointer={(event) => this.#onDiagramPointer(event)}
@@ -2458,6 +2558,135 @@ export class UrbanSequenceElement extends HTMLElement {
       }
     }
     return best;
+  }
+
+  /** Double-clic sur une étiquette : champ de saisie posé dessus
+   * (message, nom d'un participant, note, condition d'une branche de
+   * bloc). Ligne de vie ou vide : rien. */
+  #onDiagramDoubleClick(event: React.MouseEvent<HTMLDivElement>): void {
+    const zone = event.currentTarget;
+    const group = (event.target as Element).closest('g[data-item-id]');
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (this.readonly || this.#doc === null || group === null
+      || layout === null || svg === null) {
+      return;
+    }
+    const id = group.getAttribute('data-item-id') as string;
+    const model = this.#doc.getModel();
+    const item = [ ...model.participants, ...model.items ]
+      .find((entry) => entry.id === id);
+    if (item === undefined) {
+      return;
+    }
+    const origin = svg.getBoundingClientRect();
+    const box = zone.getBoundingClientRect();
+    const dx = origin.left - box.left;
+    const dy = origin.top - box.top;
+    const py = event.clientY - origin.top;
+    let rect: { x: number; y: number; w: number; h: number } | null = null;
+    let value: string;
+    let branch = 0;
+    if (item.kind === 'message') {
+      const shape = layout.messages.find((entry) => entry.id === id);
+      if (shape !== undefined) {
+        const w = Math.max(160,
+          Math.abs(shape.toX - shape.fromX) - 16);
+        rect = {
+          x: shape.self ? shape.labelX : shape.labelX - w / 2,
+          y: shape.labelTop - 2,
+          w,
+          h: Math.max(1, shape.lines.length) * LINE_H + 6
+        };
+      }
+      value = item.label;
+    } else if (item.kind === 'participant') {
+      const column = layout.columns.find((entry) => entry.id === id);
+      if (column !== undefined) {
+        const height = layout.lifelineTop - layout.headerY;
+        const base = py > layout.footerY ? layout.footerY : layout.headerY;
+        const w = Math.max(column.boxW, 120);
+        rect = {
+          x: column.cx - w / 2,
+          y: base + height - column.boxH,
+          w,
+          h: column.boxH
+        };
+      }
+      value = item.label;
+    } else if (item.kind === 'note') {
+      const shape = layout.notes.find((entry) => entry.id === id);
+      if (shape !== undefined) {
+        rect = { x: shape.x, y: shape.y, w: Math.max(shape.w, 120),
+          h: shape.h };
+      }
+      value = item.text;
+    } else {
+      const shape = layout.blocks.find((entry) => entry.id === id);
+      if (shape !== undefined) {
+        shape.separators.forEach((separator, index) => {
+          if (py >= separator.y - 3) {
+            branch = index + 1;
+          }
+        });
+        const y = branch === 0 ? shape.y : shape.separators[branch - 1].y;
+        rect = { x: shape.x + 4, y, w: Math.min(Math.max(shape.w - 8, 140),
+          320), h: TAG_H + 4 };
+      }
+      value = item.branches[branch]?.label ?? '';
+    }
+    if (rect === null) {
+      return;
+    }
+    event.preventDefault();
+    this.#propsWindow = null; // le champ remplace la petite fenêtre
+    this.#labelEdit = {
+      id,
+      kind: item.kind,
+      branch,
+      view: {
+        key: `${ id }:${ branch }:${ Date.now() }`,
+        value,
+        left: rect.x + dx,
+        top: rect.y + dy,
+        width: rect.w,
+        height: rect.h
+      }
+    };
+    this.#render();
+  }
+
+  /** Valide le libellé saisi : inchangé, rien ; participant vide,
+   * refusé ; sinon une seule modification (un participant implicite
+   * reçoit sa déclaration). */
+  #commitLabel(value: string): void {
+    const edit = this.#labelEdit;
+    this.#labelEdit = null;
+    if (edit === null || this.#doc === null || this.readonly
+      || value === edit.view.value) {
+      this.#render();
+      return;
+    }
+    if (edit.kind === 'participant') {
+      if (value.trim() === '') {
+        this.#render(); // un participant garde un nom
+        return;
+      }
+      this.#doc.declareParticipant(edit.id);
+      this.update(edit.id, { label: value.trim() });
+    } else if (edit.kind === 'message') {
+      this.update(edit.id, { label: value });
+    } else if (edit.kind === 'note') {
+      this.update(edit.id, { text: value });
+    } else if (edit.branch === 0) {
+      this.update(edit.id, { label: value });
+    } else {
+      const branches: Array<{ label: string } | null> = [];
+      branches[edit.branch] = { label: value };
+      this.update(edit.id, { branches });
+    }
+    (this.shadowRoot?.querySelector('.urban-sequence-diagram-wrap') as
+      HTMLElement | null)?.focus();
   }
 
   #isParticipant(id: string): boolean {
