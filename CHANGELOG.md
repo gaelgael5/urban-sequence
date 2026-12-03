@@ -99,6 +99,20 @@ Déplacer un participant (contrat :
   notes et blocs inchangés ; même place, hors du dessin ou Échap :
   rien ; annulable ; pas en lecture seule.
 
+Relier un élément à un objet de l'hôte (contrat : clé d'annexe `link`,
+type `ExtendEntry.link` / `ItemLink`, `comportements.liens` — ajouts
+compatibles) :
+
+- le modèle prévoit le lien : `link: { ref, label? }` dans l'annexe
+  d'un élément ; l'hôte l'écrit depuis sa propre grille par
+  `apply(id, { extend: { link } })` (ou `update`), `link: null` le
+  retire ; le composant n'interprète pas `ref` et ne navigue pas ;
+- pictogramme de lien sur les messages et les participants reliés,
+  info-bulle = libellé (sinon référence) ; lien mal formé gardé tel
+  quel, sans marqueur ; absent des exports ; annulable ;
+- démonstration : champs « Lien (réf.) » et « Lien (libellé) » dans
+  la grille de l'hôte (onglet Propriétés).
+
 Barres d'activation (contrat : `comportements.activations`, code
 `UNMATCHED_DEACTIVATE` — ajouts compatibles ; le modèle du contrat ne
 change pas, l'hôte ne reçoit rien de nouveau) :

@@ -65,6 +65,9 @@ formats:
           description: |              # Markdown
             …
           icon: <nom>                 # participant : icône du catalogue de l'hôte (propriété icons)
+          link:                       # lien vers un objet de l'hôte, écrit par l'hôte (apply / update)
+            ref: <identifiant>        # chez l'hôte, format libre, non interprété
+            label: <nom lisible>      # facultatif : info-bulle du marqueur
     orphelins: une entrée dont l'id n'existe plus est conservée et signalée (avertissement ORPHAN_ITEM)
     extensible: l'hôte peut ajouter ses propres clés sous un item ; le composant les conserve sans les lire
 
@@ -206,6 +209,10 @@ comportements:
     creation: "tirer verticalement le long de la ligne de vie d'un participant (sans la quitter) trace une barre, pas une flèche : activate X après le message le plus proche du départ, deactivate X après le message le plus proche du relâchement (le même : jusqu'au suivant)"
     edition: un clic sélectionne une barre (dans le dessin seulement, l'hôte ne reçoit aucun élément) ; Suppr la retire (ses lignes ou ses raccourcis), Échap la désélectionne ; pas en readonly
     texte: la forme d'origine est gardée (lignes ou raccourcis) ; aucune incidence sur le modèle du contrat
+  liens:
+    modele: "clé d'annexe link { ref, label? } sur un élément (typée ExtendEntry.link) : l'hôte l'écrit depuis sa propre grille par apply(id, { extend: { link } }) ou update ; link: null la retire ; le composant n'interprète pas ref et ne navigue pas"
+    marqueur: un pictogramme de lien sur chaque message et chaque participant dont le link est valide (ref texte non vide), info-bulle = label, sinon ref ; un link mal formé est gardé tel quel, sans marqueur
+    exports: aucun marqueur dans l'export SVG ; rien dans PlantUML ni Mermaid (le lien vit dans l'annexe)
   icones:
     dessin: "un participant (ou acteur) dont l'annexe porte « icon: nom » présent dans icons est dessiné avec l'icône au-dessus de son nom (taille fixe, en haut et en bas), à la place du bonhomme d'un acteur ; elle suit le thème si le SVG utilise currentColor"
     inconnu: nom absent du catalogue ou catalogue vide : dessin par défaut, sans avertissement

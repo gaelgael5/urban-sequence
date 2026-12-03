@@ -39,9 +39,19 @@ export type ArrowKind =
   | 'solid-async'
   | 'dotted-async';
 
-/** Entrée d'annexe d'un item : description Markdown + clés libres de l'hôte. */
+/** Lien d'un élément vers un objet de l'hôte (clé d'annexe `link`) :
+ * `ref` identifie l'objet chez l'hôte (format libre, non interprété),
+ * `label` est son nom lisible (info-bulle du marqueur). */
+export interface ItemLink {
+  ref: string;
+  label?: string;
+}
+
+/** Entrée d'annexe d'un item : description Markdown, lien vers un objet
+ * de l'hôte, clés libres de l'hôte. */
 export interface ExtendEntry {
   description?: string;
+  link?: ItemLink;
   [hostKey: string]: unknown;
 }
 

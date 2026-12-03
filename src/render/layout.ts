@@ -39,6 +39,8 @@ const NUMBER_R = 9;
 export interface ColumnLayout {
   id: string;
   descriptionHint?: string;
+  /** Texte du marqueur de lien (annexe : link). */
+  linkHint?: string;
   type: 'participant' | 'actor';
   /** Nom de l'icône de l'hôte dessinée au-dessus (annexe : icon). */
   icon?: string;
@@ -52,6 +54,8 @@ export interface MessageShape {
   kind: 'message';
   id: string;
   descriptionHint?: string;
+  /** Texte du marqueur de lien (annexe : link). */
+  linkHint?: string;
   lines: string[];
   number: number | null;
   fromX: number;
@@ -136,6 +140,19 @@ interface Fonts {
 
 /** Début de la description d'un item (annexe), en texte brut, pour
  * le repère au survol. */
+/** Texte du marqueur de lien (clé d'annexe `link`) : son libellé, sinon
+ * sa référence ; rien si le lien est absent ou mal formé. */
+function linkOf(item: { extend: Record<string, unknown> }): string | undefined {
+  const link = item.extend['link'] as { ref?: unknown; label?: unknown }
+    | null | undefined;
+  if (link === null || typeof link !== 'object'
+    || typeof link.ref !== 'string' || link.ref.trim() === '') {
+    return undefined;
+  }
+  return typeof link.label === 'string' && link.label.trim() !== ''
+    ? link.label.trim() : link.ref.trim();
+}
+
 function hintOf(item: { extend: Record<string, unknown> }):
 string | undefined {
   const description = item.extend['description'];
@@ -187,6 +204,7 @@ export function layoutDiagram(
     return {
       id: participant.id,
       descriptionHint: hintOf(participant),
+      linkHint: linkOf(participant),
       type: participant.type,
       ...(typeof icon === 'string' && options.iconNames?.has(icon)
         ? { icon } : {}),
@@ -412,6 +430,7 @@ export function layoutDiagram(
             kind: 'message',
             id: row.item.id,
             descriptionHint: hintOf(row.item),
+            linkHint: linkOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],
@@ -430,6 +449,7 @@ export function layoutDiagram(
             kind: 'message',
             id: row.item.id,
             descriptionHint: hintOf(row.item),
+            linkHint: linkOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],

@@ -172,6 +172,30 @@ function createPropertyGrid(root) {
     };
     const fixed = (label, value) =>
       row(label, el('code', { className: 'grille-fixe' }, value));
+    // lien vers un objet de l'hôte (clé d'annexe `link`) : c'est ainsi
+    // que la grille d'Ossie relie un message ou un participant à la carto
+    const linkFields = () => {
+      const refInput = el('input', { type: 'text', disabled: readOnly,
+        placeholder: 'ex. flux/FLX-COMMANDE' });
+      const labelInput = el('input', { type: 'text', disabled: readOnly });
+      const read = (it) => it.extend?.link ?? {};
+      refInput.value = read(item).ref ?? '';
+      labelInput.value = read(item).label ?? '';
+      const commitLink = () => {
+        const ref = refInput.value.trim();
+        const label = labelInput.value.trim();
+        commit({ extend: { link: ref === ''
+          ? null : (label === '' ? { ref } : { ref, label }) } });
+      };
+      refInput.addEventListener('change', commitLink);
+      labelInput.addEventListener('change', commitLink);
+      row('Lien (réf.)', refInput);
+      row('Lien (libellé)', labelInput);
+      fields.push({ control: refInput,
+        sync: (it) => { refInput.value = read(it).ref ?? ''; } });
+      fields.push({ control: labelInput,
+        sync: (it) => { labelInput.value = read(it).label ?? ''; } });
+    };
     const participantOptions = participants.map((participant) =>
       [ participant.id, participant.label + ' (' + participant.id + ')' ]);
 
@@ -183,6 +207,7 @@ function createPropertyGrid(root) {
       // icône : clé de l'annexe, jamais le Mermaid
       choice('Icône', ICON_CHOICES, (it) => it.extend?.icon ?? '',
         (icon) => ({ extend: { icon: icon === '' ? null : icon } }));
+      linkFields();
     } else if (item.kind === 'message') {
       if (item.number !== null) {
         fixed('N° (auto)', String(item.number));
@@ -193,6 +218,7 @@ function createPropertyGrid(root) {
         (it) => it.to, (to) => ({ to }));
       choice('Flèche', ARROWS, (it) => it.arrow, (arrow) => ({ arrow }));
       text('Libellé', (it) => it.label, (label) => ({ label }));
+      linkFields();
     } else if (item.kind === 'note') {
       choice('Position', NOTE_POSITIONS,
         (it) => it.position, (position) => ({ position }));

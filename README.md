@@ -55,6 +55,13 @@ L'écart minimal entre deux participants voisins se règle par
 l'attribut `participant-gap` (px, 42 par défaut) :
 `<urban-sequence participant-gap="80">`.
 
+Relier un élément à un objet de l'hôte (la carto d'Ossie, par
+exemple) : la grille de l'hôte écrit la clé d'annexe `link` —
+`apply(id, { extend: { link: { ref: 'flux/FLX-1', label: 'Flux commande' } } })`,
+`link: null` pour la retirer. Le composant n'interprète pas `ref` : il
+montre un pictogramme de lien sur le message ou le participant, avec
+le libellé en info-bulle (absent des exports).
+
 Icônes de participants : l'hôte fournit son catalogue
 (`element.icons = { base: '<svg …>…</svg>' }`, SVG assaini à
 l'entrée ; `currentColor` pour suivre le thème) ; un participant les
