@@ -12,6 +12,7 @@
 import type { PreparedIcon } from './icons.ts';
 import type { ArrowKind } from '../contract/types.ts';
 import {
+  ACTIVATION_W,
   FONT_SIZE,
   LINE_H,
   type Layout,
@@ -162,6 +163,8 @@ export function renderSvg(
   options: {
     exportMode?: boolean;
     icons?: ReadonlyMap<string, PreparedIcon>;
+    /** Rang (dans layout.activations) de la barre sélectionnée. */
+    selectedActivation?: number | null;
   } = {}
 ): string {
   if (options.exportMode) {
@@ -209,6 +212,9 @@ export function renderSvg(
     + `.us-title{font-weight:600;font-size:${ FONT_SIZE + 2 }px;`
     + `fill:${ palette.text };}`
     + `.us-lifeline{stroke:${ palette.border };stroke-dasharray:4 4;}`
+    + `.us-activation{fill:${ palette.surface };stroke:${ palette.text };`
+    + 'stroke-width:1;}'
+    + `.us-activation-selected{stroke:${ palette.accent };stroke-width:2;}`
     + `.us-part-box{fill:${ palette.surface };stroke:${ palette.border };}`
     + `.us-part-text{font-weight:600;fill:${ palette.text };}`
     + `.us-actor-figure line,.us-actor-figure circle{`
@@ -313,6 +319,16 @@ export function renderSvg(
     out.push(
       `<g ${ groupAttrs(block.id) }>${ parts.join('') }</g>`);
   }
+
+  // barres d'activation (sur les lignes de vie, sous notes et messages)
+  layout.activations.forEach((bar, index) => {
+    const selected = options.selectedActivation === index
+      ? ' us-activation-selected' : '';
+    out.push(`<rect class="us-activation${ selected }" `
+      + `data-activation="${ index }" data-participant-bar="${ esc(bar.participant) }" `
+      + `x="${ bar.x }" y="${ bar.y1 }" width="${ ACTIVATION_W }" `
+      + `height="${ bar.y2 - bar.y1 }"/>`);
+  });
 
   // notes
   for (const note of layout.notes) {

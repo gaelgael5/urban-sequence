@@ -99,6 +99,29 @@ Déplacer un participant (contrat :
   notes et blocs inchangés ; même place, hors du dessin ou Échap :
   rien ; annulable ; pas en lecture seule.
 
+Barres d'activation (contrat : `comportements.activations`, code
+`UNMATCHED_DEACTIVATE` — ajouts compatibles ; le modèle du contrat ne
+change pas, l'hôte ne reçoit rien de nouveau) :
+
+- dessin des barres sur les lignes de vie, depuis les raccourcis
+  `A->>+B` / `B-->>-A` et les lignes `activate` / `deactivate` ;
+  activations imbriquées empilées et décalées ; une activation jamais
+  fermée va jusqu'en bas ; `deactivate` sans activation ouverte :
+  avertissement `UNMATCHED_DEACTIVATE`, la ligne est gardée ;
+- **tirer verticalement le long d'une ligne de vie** (sans la
+  quitter) trace une barre, pas une flèche : `activate X` après le
+  message le plus proche du départ, `deactivate X` après celui le plus
+  proche du relâchement ; un aperçu se cale pendant le geste. Revenir
+  sur sa propre ligne de vie après l'avoir quittée fait toujours un
+  message vers soi-même ;
+- un clic sélectionne une barre, Suppr la retire (ses lignes ou ses
+  raccourcis), Échap la désélectionne ; annulable ; pas en lecture
+  seule ;
+- PlantUML : l'import convertit `activate` / `deactivate` et `++` /
+  `--` ; l'export écrit `++` / `--` et fusionne deux changements
+  d'activation d'un participant sur le même message (PlantUML les
+  refuse), vérifié par le vrai PlantUML.
+
 Compatibilité Mermaid 11 (contrat : `import_export.mermaid`,
 `exportMermaid({ withIds, withTypes })` — ajouts compatibles) :
 

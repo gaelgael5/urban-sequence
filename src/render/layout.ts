@@ -12,6 +12,7 @@
 import type { Message } from '../contract/types.ts';
 import type {
   RenderModel,
+  ActivationEnd,
   RenderRow,
   RenderRowBlock
 } from '../model/document.ts';
@@ -93,6 +94,23 @@ export interface UnknownShape {
   y: number;
 }
 
+/** Barre d'activation sur la ligne de vie d'un participant. */
+export interface ActivationShape {
+  participant: string;
+  /** Bord gauche de la barre (largeur ACTIVATION_W). */
+  x: number;
+  y1: number;
+  y2: number;
+  /** Rang d'imbrication sur ce participant (0 = la plus extérieure). */
+  depth: number;
+  start: ActivationEnd;
+  /** null : jamais fermée (prolongée jusqu'en bas). */
+  end: ActivationEnd | null;
+}
+
+/** Largeur (px) d'une barre d'activation. */
+export const ACTIVATION_W = 10;
+
 export interface Layout {
   width: number;
   height: number;
@@ -106,6 +124,9 @@ export interface Layout {
   messages: MessageShape[];
   notes: NoteShape[];
   unknowns: UnknownShape[];
+  activations: ActivationShape[];
+  /** Lignes `deactivate` sans activation ouverte (avertissement). */
+  unmatchedDeactivations: Array<{ participant: string }>;
 }
 
 interface Fonts {
@@ -331,6 +352,52 @@ export function layoutDiagram(
 
   let y = lifelineTop + 18;
 
+  // barres d'activation : piles ouvertes par participant, à la hauteur
+  // du dernier message (les lignes activate / deactivate ne prennent
+  // pas de place, comme dans Mermaid)
+  const activations: ActivationShape[] = [];
+  const unmatchedDeactivations: Array<{ participant: string }> = [];
+  const open = new Map<string, Array<{ y1: number; start: ActivationEnd }>>();
+  let lastY = lifelineTop + 8;
+  const activate = (participant: string, start: ActivationEnd) => {
+    const stack = open.get(participant) ?? [];
+    stack.push({ y1: lastY, start });
+    open.set(participant, stack);
+  };
+  const close = (participant: string, end: ActivationEnd | null,
+    y2: number): boolean => {
+    const stack = open.get(participant);
+    const top = stack?.pop();
+    if (top === undefined || stack === undefined) {
+      return false;
+    }
+    const depth = stack.length;
+    activations.push({
+      participant,
+      x: xs[index.get(participant) ?? 0] - ACTIVATION_W / 2 + depth * 5,
+      y1: top.y1,
+      y2: Math.max(y2, top.y1 + 8),
+      depth,
+      start: top.start,
+      end
+    });
+    return true;
+  };
+
+  /** Après un message : sa hauteur devient celle des activations ;
+   * `-` ferme la barre de l'émetteur, `+` ouvre celle de la cible. */
+  const onMessage = (row: { item: Message; activation: string },
+    arrowY: number) => {
+    lastY = arrowY;
+    if (row.activation.includes('-')) {
+      close(row.item.from,
+        { kind: 'message', id: row.item.id, sign: '-' }, arrowY);
+    }
+    if (row.activation.includes('+')) {
+      activate(row.item.to, { kind: 'message', id: row.item.id, sign: '+' });
+    }
+  };
+
   const layoutRows = (rows: RenderRow[], depth: number) => {
     for (const row of rows) {
       if (row.kind === 'message') {
@@ -357,6 +424,7 @@ export function layoutDiagram(
             self: true
           });
           y = arrowY + SELF_LOOP_H + ROW_GAP;
+          onMessage(row, arrowY);
         } else {
           messages.push({
             kind: 'message',
@@ -373,6 +441,7 @@ export function layoutDiagram(
             self: false
           });
           y = arrowY + ROW_GAP;
+          onMessage(row, arrowY);
         }
       } else if (row.kind === 'note') {
         const lines = noteLines.get(row.item.id) ?? [ row.item.text ];
@@ -441,6 +510,13 @@ export function layoutDiagram(
           separators
         });
         y += ROW_GAP;
+      } else if (row.kind === 'activation') {
+        if (row.action === 'activate') {
+          activate(row.participant, { kind: 'line', ref: row.ref });
+        } else if (!close(row.participant, { kind: 'line', ref: row.ref },
+          lastY)) {
+          unmatchedDeactivations.push({ participant: row.participant });
+        }
       } else {
         unknowns.push({ kind: 'unknown', text: row.text, x: 6, y });
         y += 16;
@@ -450,6 +526,11 @@ export function layoutDiagram(
   layoutRows(model.rows, 0);
 
   const lifelineBottom = Math.max(y + 4, lifelineTop + 30);
+  for (const [ participant, stack ] of open) {
+    while (stack.length > 0) {
+      close(participant, null, lifelineBottom);
+    }
+  }
   const footerY = lifelineBottom;
   const height = footerY + boxH + actorExtra + MARGIN;
   const width = Math.max(maxX + sidePad, 220);
@@ -473,6 +554,8 @@ export function layoutDiagram(
     blocks,
     messages,
     notes,
-    unknowns
+    unknowns,
+    activations,
+    unmatchedDeactivations
   };
 }

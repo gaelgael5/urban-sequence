@@ -86,7 +86,8 @@ const MESSAGE_RE = new RegExp(
   `^(${ NAME })\\s*(<<--|<<-|-->>|-->x|-->o|-->|->>|->x|->o|->`
   + `|x--|x-|o<--|o<-|<--|<-|--x|-x|-\\\\|-/`
   + `|-\\[#[^\\]]*\\]>|--\\[#[^\\]]*\\]>)`
-  + `\\s*([+*!-]*)\\s*(${ NAME })\\s*(?::\\s*(.*))?$`);
+  + `\\s*([+*!-]*)\\s*(${ NAME })\\s*(\\+\\+|--|\\*\\*|!!)?`
+  + `\\s*(?::\\s*(.*))?$`);
 
 const NOTE_ONE_RE =
   /^[hr]?note\s+(left|right)\s+of\s+(.+?)\s*:\s*(.*)$/i;
@@ -220,9 +221,18 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       continue;
     }
 
+    // barres d'activation : activate / deactivate gardés
+    const activation = trimmed.match(
+      /^(activate|deactivate)\s+("[^"]+"|[^\s"#]+)(?:\s+#\S+)?\s*$/i);
+    if (activation !== null) {
+      sequenceSignals++;
+      out.push(`${ indent() }${ activation[1].toLowerCase() } `
+        + resolve(activation[2]));
+      continue;
+    }
+
     // constructions connues comme non converties — avant le reste
     const unsupported: Array<[ RegExp, string ]> = [
-      [ /^(activate|deactivate)\b/i, 'activation' ],
       [ /^==.*==$/, 'séparateur ==' ],
       [ /^\.\.\./, 'délai …' ],
       [ /^\|\|\|/, 'espacement |||' ],
@@ -235,7 +245,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       [ /^(header|footer|legend|end\s+legend|caption)\b/i,
         'header / footer / legend' ],
       [ /^(create|destroy)\b/i, 'create / destroy' ],
-      [ /^(return|activate)\b/i, 'return' ],
+      [ /^return\b/i, 'return' ],
       [ /^title$/i, 'titre multiligne' ],
       [ /^autoactivate\b/i, 'autoactivate' ],
       [ /^\/'/, 'commentaire bloc' ]
@@ -394,14 +404,24 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
           warn(lineNo,
             `activation « ${ message[3] } » sur le message, ignorée`);
         }
+        // raccourcis après la cible : `++` active la cible (`+` Mermaid),
+        // `--` désactive l'émetteur (`-`) ; création / destruction : non
+        let sign = '';
+        if (message[5] === '++') {
+          sign = '+';
+        } else if (message[5] === '--') {
+          sign = '-';
+        } else if (message[5] !== undefined) {
+          warn(lineNo, `raccourci « ${ message[5] } » sur le message, ignoré`);
+        }
         let from = resolve(message[1]);
         let to = resolve(message[4]);
         if (arrow.reversed) {
           [ from, to ] = [ to, from ];
         }
         sequenceSignals++;
-        out.push(`${ indent() }${ from }${ arrow.arrow }${ to }: `
-          + mermaidText(message[5] ?? ''));
+        out.push(`${ indent() }${ from }${ arrow.arrow }${ sign }${ to }: `
+          + mermaidText(message[6] ?? ''));
         continue;
       }
     }

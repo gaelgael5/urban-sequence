@@ -142,10 +142,12 @@ describe('fromPlantUml (fonction pure)', () => {
       fixtures['../fixtures/plantuml/11-non-couvert.puml']);
     const text = warnings.map((warning) =>
       `${ warning.line }:${ warning.message }`).join('\n');
-    for (const motif of [ 'skinparam', 'box', 'activation',
+    for (const motif of [ 'skinparam', 'box',
       'séparateur', 'délai', 'espacement', 'ref over' ]) {
       expect(text.includes(motif), motif).toBe(true);
     }
+    // activate / deactivate sont désormais convertis (barres)
+    expect(text.includes('activation')).toBe(false);
     for (const warning of warnings) {
       expect(warning.code).toBe('PLANTUML_UNSUPPORTED');
       expect(warning.line).toBeGreaterThan(0);
@@ -188,4 +190,19 @@ describe('fromPlantUml (fonction pure)', () => {
     // les identifiants sont écrits (même chemin que importMermaid)
     expect(element.getSource().mermaid).toContain('%% @');
   });
+
+  it('barres d’activation : activate / deactivate et ++ / -- convertis', () => {
+    const { mermaid, warnings } = fromPlantUml('@startuml\n'
+      + 'A -> B ++ : demande\n'
+      + 'B --> A -- : réponse\n'
+      + 'activate A\n'
+      + 'A -> B : suite\n'
+      + 'deactivate A\n'
+      + '@enduml\n');
+    expect(mermaid).toContain('A->>+B: demande');
+    expect(mermaid).toContain('B-->>-A: réponse');
+    expect(mermaid).toMatch(/activate A\n\s*A->>B: suite\n\s*deactivate A/);
+    expect(warnings).toEqual([]);
+  });
 });
+

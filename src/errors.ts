@@ -24,6 +24,9 @@ export type UrbanSequenceErrorCode =
   /** Avertissement — identifiant en double dans le texte (id et line
    * renseignés), le second est régénéré. */
   | 'DUPLICATE_ID'
+  /** Avertissement — « deactivate X » sans activation ouverte de X ;
+   * le diagramme s'affiche, la ligne est gardée telle quelle. */
+  | 'UNMATCHED_DEACTIVATE'
   /** Modification demandée alors que readonly. */
   | 'READONLY'
   /** PlantUML illisible (line renseignée). */

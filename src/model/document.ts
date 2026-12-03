@@ -70,7 +70,21 @@ export interface OrphanWarning {
  * contrat — le titre et les lignes inconnues, à dessiner comme
  * repères discrets. */
 
-export interface RenderRowMessage { kind: 'message'; item: Message; }
+export interface RenderRowMessage {
+  kind: 'message';
+  item: Message;
+  /** Raccourci d'activation après la flèche (`+` active la cible, `-`
+   * désactive l'émetteur), tel qu'écrit. */
+  activation: string;
+}
+/** Ligne `activate X` / `deactivate X` (barres d'activation). */
+export interface RenderRowActivation {
+  kind: 'activation';
+  action: 'activate' | 'deactivate';
+  participant: string;
+  /** Ligne du texte (identité interne, pour la retirer). */
+  ref: object;
+}
 export interface RenderRowNote { kind: 'note'; item: Note; }
 export interface RenderRowBlock {
   kind: 'block';
@@ -84,6 +98,7 @@ export interface RenderRowBlock {
 export interface RenderRowUnknown { kind: 'unknown'; text: string; }
 export type RenderRow =
   | RenderRowMessage
+  | RenderRowActivation
   | RenderRowNote
   | RenderRowBlock
   | RenderRowUnknown;
@@ -97,6 +112,15 @@ export interface RenderModel {
 
 /** Champs modifiables par update(id, patch) — contrat : « modifie un
  * item (champs du modèle et/ou extend) ». */
+/** Ligne d'activation explicite. */
+const ACTIVATION_RE = /^(activate|deactivate)\s+(\S+)$/;
+
+/** Ce qui ouvre ou ferme une barre d'activation : une ligne
+ * `activate` / `deactivate`, ou le raccourci `+` / `-` d'un message. */
+export type ActivationEnd =
+  | { kind: 'line'; ref: object }
+  | { kind: 'message'; id: string; sign: '+' | '-' };
+
 /** Types de participants de Mermaid 11 (`participant A@{ "type" : … }`),
  * cible de l'export avec types (exportMermaid({ withTypes })). */
 export const MERMAID_PARTICIPANT_TYPES: ReadonlySet<string> = new Set([
@@ -491,6 +515,16 @@ export class SequenceDocument {
               title = titleMatch[1];
               break;
             }
+            const activation = trimmed.match(ACTIVATION_RE);
+            if (activation !== null) {
+              rows.push({
+                kind: 'activation',
+                action: activation[1] as 'activate' | 'deactivate',
+                participant: activation[2],
+                ref: node
+              });
+              break;
+            }
             rows.push({ kind: 'unknown', text: trimmed });
             break;
           }
@@ -500,7 +534,8 @@ export class SequenceDocument {
           case 'message':
             rows.push({
               kind: 'message',
-              item: itemById.get(node.idTag.id) as Message
+              item: itemById.get(node.idTag.id) as Message,
+              activation: node.activation
             });
             break;
           case 'note':
@@ -1165,6 +1200,61 @@ export class SequenceDocument {
     this.#nodes.splice(position, 0, node);
     this.#index.set(node.alias, node);
     this.#modified = true;
+  }
+
+  /** Crée une barre d'activation de `participant` : `activate` après
+   * le message `startId`, `deactivate` après le message `endId` (même
+   * indentation que chacun). */
+  addActivation(participant: string, startId: string, endId: string): void {
+    this.#requireParticipant(participant);
+    const insertAfter = (id: string, line: string) => {
+      const location = this.#locate(id);
+      if (location === null) {
+        throw new UrbanSequenceError(
+          'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
+      }
+      const node = location.container[location.index] as MessageNode;
+      location.container.splice(location.index + 1, 0,
+        { kind: 'raw', raw: `${ node.indent }${ line } ${ participant }` });
+    };
+    // la fin d'abord : l'insertion ne décale pas le début
+    insertAfter(endId, 'deactivate');
+    insertAfter(startId, 'activate');
+    this.#modified = true;
+  }
+
+  /** Retire une barre d'activation : ses lignes `activate` /
+   * `deactivate`, ou ses raccourcis `+` / `-` sur les messages. */
+  removeActivation(start: ActivationEnd, end: ActivationEnd | null): void {
+    for (const part of [ start, end ]) {
+      if (part === null) {
+        continue;
+      }
+      if (part.kind === 'line') {
+        this.#removeRaw(part.ref);
+      } else {
+        const node = this.#index.get(part.id);
+        if (node !== undefined && node.kind === 'message') {
+          node.activation = node.activation.replace(part.sign, '');
+          node.dirty = true;
+          node.full = true;
+        }
+      }
+    }
+    this.#modified = true;
+  }
+
+  #removeRaw(ref: object): void {
+    const remove = (nodes: CstNode[]): boolean => {
+      const index = nodes.indexOf(ref as CstNode);
+      if (index !== -1) {
+        nodes.splice(index, 1);
+        return true;
+      }
+      return nodes.some((node) => node.kind === 'block'
+        && node.branches.some((branch) => remove(branch.children)));
+    };
+    remove(this.#nodes);
   }
 
   /** Déplace un participant à la position `index` (0 = tout à gauche)

@@ -86,6 +86,12 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
   Libellé par défaut : « message », comme l'outil de la boîte à
   outils — un libellé vide laisserait une flèche sans texte, difficile
   à viser pour la renommer.
+- **Barre d'activation** : tirer verticalement le long de la ligne de
+  vie d'un participant, sans la quitter, trace une barre (pas une
+  flèche), calée sur les messages les plus proches ; un clic la
+  sélectionne, Suppr la retire. Les barres écrites dans le texte
+  (`A->>+B`, `B-->>-A`, `activate` / `deactivate`) sont dessinées,
+  imbriquées comprises.
 - **Déplacer un participant** (sa ligne de vie et ses messages
   suivent) : Ctrl+clic (Cmd sur Mac) sur son étiquette, ou double-clic
   en gardant le second appui, puis glisser à gauche ou à droite (un
@@ -192,15 +198,16 @@ ici.
 | `<br/>` | `\n` |
 | `autonumber [début [pas]]`, `title` | identiques |
 | `%% @id` | `' @id` |
-| ligne non reconnue | `' [non converti] …` (`activate` / `deactivate` gardés) |
+| `A->>+B` / `B-->>-A` (activation) | `A -> B ++` / `B --> A --` |
+| `activate` / `deactivate` | identiques (deux changements d'activation d'un participant sur le même message sont fusionnés : PlantUML les refuse) |
+| ligne non reconnue | `' [non converti] …` |
 
 Texte : `~` (caractère d'échappement de PlantUML) est doublé, et les
 marques Creole (`**`, `//`, `""`, `--`, `__`, `^^`), `<` et `\n`
 littéral sont précédés de `~` ; l'import fait l'inverse. Pertes
 connues à l'aller-retour : les guillemets d'un nom de participant
 deviennent des apostrophes, les espaces en fin de libellé
-disparaissent, les raccourcis d'activation `+` / `-` ne sont pas
-encore exportés (ticket « Barres d'activation »).
+disparaissent.
 
 ## Thème
 

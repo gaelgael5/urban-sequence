@@ -38,6 +38,7 @@ import {
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
 import {
+  ACTIVATION_W,
   DEFAULT_PARTICIPANT_GAP,
   layoutDiagram,
   type LayoutOptions,
@@ -96,6 +97,10 @@ const LIFELINE_GRAB = 8;
  * signe que le tracé d'un message est prêt. */
 const HOLD_MS = 300;
 
+/** Glissement vertical minimal (px écran) le long d'une ligne de vie
+ * pour tracer une barre d'activation plutôt qu'une flèche. */
+const BAR_MIN_DRAG = 20;
+
 /** Identifiant de la ligne fantôme ouverte pendant un tracé. */
 const PHANTOM_ID = '__us-trace__';
 
@@ -145,6 +150,12 @@ interface TraceState {
    * relâchement ne crée rien (un appui long seul n'ajoute pas de
    * message). */
   moved: boolean;
+  /** Le pointeur s'est éloigné de la ligne de vie de départ : revenir
+   * dessus fait un message vers soi-même, pas une barre. */
+  leftLifeline: boolean;
+  /** Glissement vertical le long de la ligne de vie : barre
+   * d'activation (pas de flèche). */
+  barMode: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -154,6 +165,8 @@ interface TraceView {
   x2: number;
   y: number;
   targetX: number | null;
+  /** Mode barre : aperçu de la barre d'activation (pas de flèche). */
+  bar?: { x: number; y1: number; y2: number; width: number };
 }
 
 /** Portée d'un clic (px) : au-delà, le clic est dans le vide. */
@@ -256,6 +269,12 @@ const COMPONENT_CSS = `
 }
 .us-trace-head {
   fill: var(--urban-sequence-accent, #0f5c55);
+}
+.us-trace-bar {
+  fill: var(--urban-sequence-accent, #0f5c55);
+  fill-opacity: 0.25;
+  stroke: var(--urban-sequence-accent, #0f5c55);
+  stroke-width: 1.5;
 }
 .us-trace-target {
   stroke: var(--urban-sequence-accent, #0f5c55);
@@ -887,12 +906,11 @@ function withPhantomRow(model: RenderModel, place: InsertPlace & {
   after?: string;
 }, row: RenderRow): RenderModel {
   const insert = (rows: RenderRow[]): RenderRow[] | null => {
-    const index = rows.findIndex((entry) => entry.kind !== 'unknown'
-      && (entry.item.id === place.after || entry.item.id === place.before));
+    const idOf = (entry: RenderRow) => ('item' in entry ? entry.item.id : null);
+    const index = rows.findIndex((entry) => idOf(entry) !== null
+      && (idOf(entry) === place.after || idOf(entry) === place.before));
     if (index !== -1) {
-      const at = rows[index].kind !== 'unknown'
-        && (rows[index] as Exclude<RenderRow, { kind: 'unknown' }>)
-          .item.id === place.after ? index + 1 : index;
+      const at = idOf(rows[index]) === place.after ? index + 1 : index;
       return [ ...rows.slice(0, at), row, ...rows.slice(at) ];
     }
     let changed = false;
@@ -943,7 +961,11 @@ function TraceOverlay(props: { view: TraceView }) {
         <line className="us-trace-target" x1={view.targetX}
           x2={view.targetX} y1="0" y2="100%" />
       )}
-      {Math.abs(view.x2 - view.x1) >= 6 && (
+      {view.bar !== undefined && (
+        <rect className="us-trace-bar" x={view.bar.x} y={view.bar.y1}
+          width={view.bar.width} height={view.bar.y2 - view.bar.y1} />
+      )}
+      {view.bar === undefined && Math.abs(view.x2 - view.x1) >= 6 && (
         // pas de flèche de longueur nulle (pointe orpheline) au
         // maintien, avant le glissement
         <line className="us-trace-line" x1={view.x1} y1={view.y}
@@ -1499,6 +1521,8 @@ export class UrbanSequenceElement extends HTMLElement {
   #lastOrigin: 'edit' | 'source' = 'edit';
   #lastRecordAt = 0;
   #restoring = false;
+  /** Barre d'activation sélectionnée (rang dans la mise en page). */
+  #selectedBar: number | null = null;
   /** Libellé en cours d'édition sur le dessin (double-clic). */
   #labelEdit: LabelEditState | null = null;
   /** Zoom (contrat : zoom) : échelle d'affichage et mode (ajusté à la
@@ -2049,7 +2073,8 @@ export class UrbanSequenceElement extends HTMLElement {
       : {
         kind: 'diagram',
         svg: renderSvg(this.#lastLayout, livePalette(),
-          new Set(this.#selection), this.#scale, { icons: this.#icons })
+          new Set(this.#selection), this.#scale,
+          { icons: this.#icons, selectedActivation: this.#selectedBar })
       };
     this.#render();
   }
@@ -2716,6 +2741,9 @@ export class UrbanSequenceElement extends HTMLElement {
           + '.us-move-controls') !== null) {
         return;
       }
+      if (target.closest('[data-activation]') !== null) {
+        return; // une barre se sélectionne au clic
+      }
       // un appui sur la boîte ou la ligne de vie d'un participant
       // démarre un tracé de message ; depuis le vide, un lasso — les
       // deux gestes ne se confondent jamais
@@ -2753,6 +2781,8 @@ export class UrbanSequenceElement extends HTMLElement {
             lastY: event.clientY,
             active: false,
             moved: false,
+            leftLifeline: false,
+            barMode: false,
             timer: null
           };
           // maintien sans bouger : l'écart s'ouvre pour montrer que le
@@ -3175,6 +3205,7 @@ export class UrbanSequenceElement extends HTMLElement {
       if (!trace.active) {
         this.#activateTrace(zone);
       }
+      this.#updateBarMode(zone);
       this.#updateTrace(zone);
       return;
     }
@@ -3197,10 +3228,23 @@ export class UrbanSequenceElement extends HTMLElement {
     }, 0);
     zone.style.cursor = '';
     const svg = zone.querySelector('svg');
-    if (event.type === 'pointerup' && moved && svg !== null
-      && layout !== null && this.#doc !== null && !this.readonly) {
+    if (event.type === 'pointerup' && trace.barMode && svg !== null
+      && this.#doc !== null && !this.readonly) {
+      const anchors = this.#barAnchors(zone, trace.y, event.clientY);
+      if (anchors !== null) {
+        this.#doc.addActivation(from, anchors.start, anchors.end);
+        this.#afterStructuralChange();
+        return;
+      }
+    }
+    if (event.type === 'pointerup' && moved && !trace.barMode
+      && svg !== null && layout !== null && this.#doc !== null
+      && !this.readonly) {
       const origin = svg.getBoundingClientRect();
-      const target = this.#columnAt((event.clientX - origin.left) / this.#scale, layout);
+      const found = this.#columnAt((event.clientX - origin.left) / this.#scale, layout);
+      // sur la ligne de départ sans l'avoir quittée : ni barre ni flèche
+      const target = found !== null && found.id === from
+        && !trace.leftLifeline ? null : found;
       if (target !== null) {
         const id = this.#doc.insertMessage({
           from,
@@ -3262,6 +3306,10 @@ export class UrbanSequenceElement extends HTMLElement {
     const svg = zone.querySelector('svg');
     const base = this.#lastLayout;
     if (svg === null || base === null || this.#doc === null) {
+      return;
+    }
+    if (trace.barMode) {
+      this.#updateBarPreview(zone);
       return;
     }
     let origin = svg.getBoundingClientRect();
@@ -3339,8 +3387,110 @@ export class UrbanSequenceElement extends HTMLElement {
         label: '\u00a0',
         number: null,
         extend: {}
-      }
+      },
+      activation: ''
     };
+  }
+
+  /** Mode barre : glissement surtout vertical, sans quitter la ligne
+   * de vie de départ. Le quitter une fois fait repasser en flèche. */
+  #updateBarMode(zone: HTMLElement): void {
+    const trace = this.#trace as TraceState;
+    const svg = zone.querySelector('svg');
+    const layout = this.#lastLayout;
+    const column = layout?.columns.find((entry) => entry.id === trace.from);
+    if (svg === null || column === undefined) {
+      return;
+    }
+    const origin = svg.getBoundingClientRect();
+    const px = (trace.lastX - origin.left) / this.#scale;
+    if (Math.abs(px - column.cx) > Math.max(column.boxW / 2, TRACE_REACH)) {
+      trace.leftLifeline = true;
+    }
+    const wasBar = trace.barMode;
+    trace.barMode = !trace.leftLifeline
+      && Math.abs(trace.lastY - trace.y) >= BAR_MIN_DRAG;
+    if (trace.barMode && !wasBar && this.#traceLayout !== null) {
+      // la barre ne prend pas de place : refermer l'écart de la flèche
+      this.#traceLayout = null;
+      this.#tracePlaceKey = null;
+      this.#tracePlace = null;
+      this.#refreshDiagram(false);
+    }
+  }
+
+  /** Messages d'ancrage d'une barre tirée de `fromY` à `toY` (écran) :
+   * le message le plus proche de chaque bout ; le même deux fois, la
+   * barre va jusqu'au suivant. */
+  #barAnchors(zone: HTMLElement, fromY: number, toY: number)
+    : { start: string; end: string; y1: number; y2: number } | null {
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (layout === null || svg === null) {
+      return null;
+    }
+    const messages = layout.messages
+      .filter((message) => message.id !== PHANTOM_ID)
+      .sort((left, right) => left.y - right.y);
+    if (messages.length === 0) {
+      return null;
+    }
+    const origin = svg.getBoundingClientRect();
+    const nearest = (clientY: number) => {
+      const py = (clientY - origin.top) / this.#scale;
+      return messages.reduce((best, message) =>
+        (Math.abs(message.y - py) < Math.abs(best.y - py) ? message : best));
+    };
+    let first = nearest(Math.min(fromY, toY));
+    let last = nearest(Math.max(fromY, toY));
+    if (first === last) {
+      const next = messages[messages.indexOf(first) + 1];
+      if (next !== undefined) {
+        last = next;
+      } else {
+        const previous = messages[messages.indexOf(first) - 1];
+        if (previous !== undefined) {
+          first = previous;
+        }
+      }
+    }
+    return { start: first.id, end: last.id, y1: first.y, y2: last.y };
+  }
+
+  /** Aperçu de la barre en cours de tracé, calée sur les messages. */
+  #updateBarPreview(zone: HTMLElement): void {
+    const trace = this.#trace as TraceState;
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    const column = layout?.columns.find((entry) => entry.id === trace.from);
+    const anchors = this.#barAnchors(zone, trace.y, trace.lastY);
+    if (svg === null || column === undefined || anchors === null) {
+      this.#traceView = null;
+    } else {
+      const origin = svg.getBoundingClientRect();
+      const box = zone.getBoundingClientRect();
+      const dx = origin.left - box.left;
+      const dy = origin.top - box.top;
+      this.#traceView = {
+        x1: 0,
+        x2: 0,
+        y: 0,
+        targetX: column.cx * this.#scale + dx,
+        bar: {
+          x: (column.cx - ACTIVATION_W / 2) * this.#scale + dx,
+          y1: anchors.y1 * this.#scale + dy,
+          y2: Math.max(anchors.y2 * this.#scale + dy,
+            anchors.y1 * this.#scale + dy + 8),
+          width: ACTIVATION_W * this.#scale
+        }
+      };
+    }
+    if (this.#lassoFrame === 0) {
+      this.#lassoFrame = requestAnimationFrame(() => {
+        this.#lassoFrame = 0;
+        this.#render();
+      });
+    }
   }
 
   #endTrace(): void {
@@ -3630,7 +3780,8 @@ export class UrbanSequenceElement extends HTMLElement {
             { participantsOnly: true }))
         : this.#itemAt(zone, target, clientX, clientY);
     }
-    zone.style.cursor = id === null ? '' : 'pointer';
+    zone.style.cursor = id === null
+      && target.closest('[data-activation]') === null ? '' : 'pointer';
     if (id === this.#hoverId) {
       return;
     }
@@ -3671,6 +3822,16 @@ export class UrbanSequenceElement extends HTMLElement {
     if (target.closest('.urban-sequence-props') !== null) {
       return; // clic dans la fenêtre de propriétés
     }
+    const bar = target.closest('[data-activation]');
+    if (bar !== null && this.#pendingInsert === null) {
+      // barre d'activation : sélectionnée dans le dessin (Suppr la
+      // retire) ; pour l'hôte, aucun élément n'est sélectionné
+      this.#selectedBar = Number(bar.getAttribute('data-activation'));
+      this.#anchor = null;
+      this.#applySelection([], { emit: true });
+      return;
+    }
+    this.#selectedBar = null;
     if (this.#pendingInsert !== null) {
       const participant = this.#participantFromTarget(target)
         ?? this.#nearestAt(event.currentTarget, event.clientX,
@@ -3775,6 +3936,20 @@ export class UrbanSequenceElement extends HTMLElement {
       }
       this.#anchor = null;
       this.#applySelection([], { emit: true });
+      return;
+    }
+    if (this.#selectedBar !== null && (event.key === 'Delete'
+      || event.key === 'Backspace' || event.key === 'Escape')) {
+      event.preventDefault();
+      const bar = this.#lastLayout?.activations[this.#selectedBar];
+      this.#selectedBar = null;
+      if (event.key !== 'Escape' && bar !== undefined && !this.readonly
+        && this.#doc !== null) {
+        this.#doc.removeActivation(bar.start, bar.end);
+        this.#afterStructuralChange();
+      } else {
+        this.#refreshDiagram(false);
+      }
       return;
     }
     if (event.key === 'Delete' && this.#selection.length > 0
@@ -3976,8 +4151,19 @@ export class UrbanSequenceElement extends HTMLElement {
     }
 
     this.#doc = new SequenceDocument(parsed, extend);
+    this.#selectedBar = null;
     this.#refreshDiagram();
     this.#resetHistory(); // document (ré)ouvert : historique vide
+    // relu typé : TypeScript croit #lastLayout encore nul (remis à
+    // null plus haut), alors que #refreshDiagram vient de le calculer
+    const laidOut = this.#lastLayout as Layout | null;
+    for (const orphan of laidOut?.unmatchedDeactivations ?? []) {
+      this.#emitError({
+        code: 'UNMATCHED_DEACTIVATE',
+        message: `« deactivate ${ orphan.participant } » sans activation `
+          + 'ouverte : ligne gardée telle quelle'
+      });
+    }
     if (this.#zoomMode !== 'fixed') {
       const mode = this.#zoomMode;
       requestAnimationFrame(() => this.fit(mode)); // après la mise en page

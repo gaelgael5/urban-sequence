@@ -169,6 +169,7 @@ codes_erreur:
   PARSE_ERROR: Mermaid invalide (line renseignée) — le texte est conservé, le dessin affiche l'erreur
   NOT_SEQUENCE: le texte n'est pas un sequenceDiagram
   UNKNOWN_ID: id inconnu passé à une méthode
+  UNMATCHED_DEACTIVATE: avertissement — « deactivate X » sans activation ouverte de X ; le diagramme s'affiche, la ligne est gardée telle quelle
   SELECTION_NOT_CONTIGUOUS: wrap sur une sélection non continue
   INVALID_MOVE: déplacement impossible (premier ou dernier élément)
   ORPHAN_ITEM: avertissement — entrée d'annexe sans item correspondant
@@ -188,7 +189,7 @@ comportements:
     lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne
   trace:
-    geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; relâché sur le participant de départ : message vers lui-même ; ailleurs, sans avoir glissé, ou Échap : rien ne change"
+    geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; revenu sur le participant de départ après l'avoir quitté : message vers lui-même ; glissé verticalement le long de sa ligne de vie : barre d'activation (voir activations) ; ailleurs, sans avoir glissé, ou Échap : rien ne change"
     ecart: "appui maintenu (ou glissement) : les éléments sous la place d'insertion s'écartent d'environ 1 cm, la flèche provisoire suit le curseur, à sa hauteur, et l'écart qui suit le pointeur montre la place où le message atterrira"
     disponibilite: quelle que soit la valeur de toolbox, jamais en readonly
     coexistence: un appui sur la boîte d'un participant ou à quelques pixels de sa ligne de vie (hors flèche, note ou bloc touchés) démarre un tracé ; ailleurs dans le vide, un lasso
@@ -200,6 +201,11 @@ comportements:
     ajuste: "fit-width / fit-all tient au redimensionnement tant que l'utilisateur ne choisit pas un autre niveau"
     interactions: clic, lasso, tracé, déplacement, double-clic et fenêtre de propriétés marchent à tous les niveaux
     neutre: le zoom ne modifie ni le Mermaid ni l'annexe, n'émet pas urban-sequence-change ; les exports (SVG, vignette) sont à 100 %
+  activations:
+    dessin: "barres d'activation sur les lignes de vie, depuis les raccourcis + / - des messages (A->>+B active B, B-->>-A désactive B) et les lignes activate X / deactivate X ; imbriquées, elles s'empilent décalées ; jamais fermée, la barre va jusqu'en bas"
+    creation: "tirer verticalement le long de la ligne de vie d'un participant (sans la quitter) trace une barre, pas une flèche : activate X après le message le plus proche du départ, deactivate X après le message le plus proche du relâchement (le même : jusqu'au suivant)"
+    edition: un clic sélectionne une barre (dans le dessin seulement, l'hôte ne reçoit aucun élément) ; Suppr la retire (ses lignes ou ses raccourcis), Échap la désélectionne ; pas en readonly
+    texte: la forme d'origine est gardée (lignes ou raccourcis) ; aucune incidence sur le modèle du contrat
   icones:
     dessin: "un participant (ou acteur) dont l'annexe porte « icon: nom » présent dans icons est dessiné avec l'icône au-dessus de son nom (taille fixe, en haut et en bas), à la place du bonhomme d'un acteur ; elle suit le thème si le SVG utilise currentColor"
     inconnu: nom absent du catalogue ou catalogue vide : dessin par défaut, sans avertissement

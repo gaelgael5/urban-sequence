@@ -82,6 +82,10 @@ function aliasOf(id: string): string {
 function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[]):
   void {
   for (const row of rows) {
+    if (row.kind === 'activation') {
+      out.push(`${ indent }${ row.action } ${ aliasOf(row.participant) }`);
+      continue;
+    }
     if (row.kind === 'unknown') {
       const text = row.text.trim();
       if (/^(activate|deactivate)\s+\S+$/i.test(text)) {
@@ -94,8 +98,13 @@ function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[]):
     out.push(`${ indent }' @${ row.item.id }`);
     if (row.kind === 'message') {
       const { from, to, arrow, label } = row.item;
+      // raccourcis d'activation : `+` (active la cible) → `++`, `-`
+      // (désactive l'émetteur) → `--`
+      const shortcut = (row.activation.includes('+') ? ' ++' : '')
+        + (row.activation.includes('-') ? ' --' : '');
       out.push(`${ indent }${ aliasOf(from) } ${ ARROW[arrow] } `
-        + `${ aliasOf(to) }${ label === '' ? '' : ` : ${ escapePlantUml(label) }` }`);
+        + `${ aliasOf(to) }${ shortcut }`
+        + `${ label === '' ? '' : ` : ${ escapePlantUml(label) }` }`);
     } else if (row.kind === 'note') {
       const { position, participants, text } = row.item;
       const where = position === 'over'
@@ -114,6 +123,69 @@ function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[]):
       out.push(`${ indent }end`);
     }
   }
+}
+
+/**
+ * PlantUML refuse deux changements d'activation d'un même participant
+ * sur le même message (« Activate/Deactivate already done »), que
+ * Mermaid accepte : une barre fermée puis rouverte au même message
+ * (ou ouverte puis fermée) devient une seule barre continue (ou
+ * aucune) — rendu équivalent. Les deux changements sont retirés.
+ */
+function mergeSameTickActivations(lines: string[]): string[] {
+  const MESSAGE = /^(\s*)(\S+) (->|-->|->>|-->>|->x|-->x) (\S+)( \+\+)?( --)?( : .*)?$/;
+  const ACTIVATION = /^\s*(activate|deactivate) (\S+)$/;
+  const out = [ ...lines ];
+  const removed = new Set<number>();
+  // retire un raccourci en reconstruisant la ligne depuis ses parties
+  // (un simple remplacement toucherait la flèche « --> »)
+  const parts = new Map<number, RegExpMatchArray>();
+  const strip = (index: number, token: ' ++' | ' --') => {
+    const m = parts.get(index) as RegExpMatchArray;
+    if (token === ' ++') {
+      m[5] = undefined as unknown as string;
+    } else {
+      m[6] = undefined as unknown as string;
+    }
+    out[index] = `${ m[1] }${ m[2] } ${ m[3] } ${ m[4] }${ m[5] ?? '' }`
+      + `${ m[6] ?? '' }${ m[7] ?? '' }`;
+  };
+  let tick = 0;
+  const last = new Map<string, {
+    tick: number; action: 'activate' | 'deactivate'; undo: () => void;
+  }>();
+  const change = (participant: string, action: 'activate' | 'deactivate',
+    undo: () => void) => {
+    const previous = last.get(participant);
+    if (previous !== undefined && previous.tick === tick
+      && previous.action !== action) {
+      previous.undo();
+      undo();
+      last.delete(participant);
+    } else {
+      last.set(participant, { tick, action, undo });
+    }
+  };
+  out.forEach((line, index) => {
+    const message = line.match(MESSAGE);
+    if (message !== null) {
+      parts.set(index, message);
+      tick++;
+      if (message[6] !== undefined) {
+        change(message[2], 'deactivate', () => strip(index, ' --'));
+      }
+      if (message[5] !== undefined) {
+        change(message[4], 'activate', () => strip(index, ' ++'));
+      }
+      return;
+    }
+    const activation = line.match(ACTIVATION);
+    if (activation !== null) {
+      change(activation[2], activation[1] as 'activate' | 'deactivate',
+        () => removed.add(index));
+    }
+  });
+  return out.filter((_line, index) => !removed.has(index));
 }
 
 /** PlantUML d'un modèle de rendu (interne : partagé avec l'élément). */
@@ -140,7 +212,7 @@ export function plantUmlOfModel(model: RenderModel): string {
   }
   rowsToPlantUml(model.rows, '', out);
   out.push('@enduml');
-  return out.join('\n') + '\n';
+  return mergeSameTickActivations(out).join('\n') + '\n';
 }
 
 /** Mermaid → PlantUML, sans élément dans la page. Lève `NOT_SEQUENCE`
