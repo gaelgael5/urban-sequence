@@ -25,6 +25,7 @@ import {
   type ErrorDetail
 } from '../errors.ts';
 import { fromPlantUml } from '../convert/fromPlantUml.ts';
+import { plantUmlOfModel } from '../convert/toPlantUml.ts';
 import { svgOfModel } from '../convert/toSvg.ts';
 import {
   SequenceDocument,
@@ -2291,6 +2292,13 @@ export class UrbanSequenceElement extends HTMLElement {
     return {
       warnings: [ ...converted.warnings, ...result.warnings ]
     };
+  }
+
+  /** → PlantUML du diagramme courant (contrat : exportPlantUml) ;
+   * correspondances et pertes documentées au README. */
+  exportPlantUml(): string {
+    return plantUmlOfModel(this.#doc?.getRenderModel()
+      ?? { title: null, autonumber: false, participants: [], rows: [] });
   }
 
   /** → le Mermaid courant (contrat : exportMermaid) ;

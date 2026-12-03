@@ -147,6 +147,38 @@ séparateurs `== … ==`, délais `...`, `|||`, `ref over`, `box`,
 `skinparam`, préprocesseur `!…`, couleurs, `create` / `destroy`,
 `header` / `footer` / `legend`.
 
+## Export PlantUML — correspondances
+
+`element.exportPlantUml()` ou, sans élément, `toPlantUml(mermaid)`.
+Chaque export des fixtures est vérifié par le vrai PlantUML en CI.
+L'aller-retour n'est pas garanti sans perte ; ce qui change est listé
+ici.
+
+| Mermaid | PlantUML |
+|---|---|
+| `participant A as Nom` / `actor` | `participant "Nom" as A` / `actor` — tous déclarés, dans l'ordre |
+| `->>` / `-->>` | `->` / `-->` |
+| `-)` / `--)` | `->>` / `-->>` |
+| `-x` / `--x` | `->x` / `-->x` |
+| `->` / `-->` (sans pointe) | `->` / `-->` (PlantUML n'a pas de flèche sans pointe : **perte**) |
+| `alt`/`else`, `opt`, `loop`, `break`, `critical` | identiques |
+| `par`/`and` | `par`/`else` |
+| `critical`/`option` | `critical`/`else` |
+| `rect` | `group` (relu `critical` à l'import : **perte**) |
+| `Note left of` / `right of` / `over A,B` | `note left of` / `right of` / `over A, B` |
+| `<br/>` | `\n` |
+| `autonumber [début [pas]]`, `title` | identiques |
+| `%% @id` | `' @id` |
+| ligne non reconnue | `' [non converti] …` (`activate` / `deactivate` gardés) |
+
+Texte : `~` (caractère d'échappement de PlantUML) est doublé, et les
+marques Creole (`**`, `//`, `""`, `--`, `__`, `^^`), `<` et `\n`
+littéral sont précédés de `~` ; l'import fait l'inverse. Pertes
+connues à l'aller-retour : les guillemets d'un nom de participant
+deviennent des apostrophes, les espaces en fin de libellé
+disparaissent, les raccourcis d'activation `+` / `-` ne sont pas
+encore exportés (ticket « Barres d'activation »).
+
 ## Thème
 
 Le dessin se règle par variables CSS posées sur l'élément (elles

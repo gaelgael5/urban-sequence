@@ -480,6 +480,11 @@ export async function wire(mod, { fixturesBase }) {
       'image/svg+xml');
   });
 
+  // Export PlantUML (contrat : exportPlantUml).
+  document.getElementById('dl-puml').addEventListener('click', () => {
+    download(currentName + '.puml', editor.exportPlantUml(), 'text/plain');
+  });
+
   // Import / export Mermaid (contrat : importMermaid, exportMermaid)
   document.getElementById('export-sans-ids')
     .addEventListener('click', () => {

@@ -6,6 +6,23 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Export PlantUML (contrat : `exportPlantUml()`, fonction pure
+`toPlantUml(mermaid)`) :
+
+- `@startuml … @enduml` : participants et acteurs (tous déclarés,
+  dans l'ordre), les 8 flèches, notes, blocs et branches,
+  `autonumber`, titre ; identifiants en commentaires `' @id` ; une
+  ligne non convertie devient `' [non converti] …`, jamais perdue sans
+  trace ; tableau des correspondances et des pertes au README ;
+- échappement symétrique : `~` doublé, marques Creole, `<` et `\n`
+  littéral précédés de `~` ; l'import PlantUML défait l'échappement,
+  et garde désormais les lettres accentuées dans les alias (un alias
+  `É` créait un participant en double) ;
+- **CI** : chaque fixture exportée est vérifiée par le vrai PlantUML
+  (version épinglée, empreinte contrôlée) ; tests d'aller-retour export
+  → import sur toutes les fixtures ;
+- démonstration : téléchargement « .puml ».
+
 Export SVG autonome (contrat : `exportSvg()`, fonction pure
 `toSvg(mermaid, options?)`) :
 
