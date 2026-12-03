@@ -158,6 +158,12 @@ server.listen(0, async () => {
       (document.getElementById('source-mermaid')
         ?.textContent ?? '').includes('C->>A: Créer la commande'));
 
+    // gestes à la vraie souris : tout le dessin visible, quelle que
+    // soit la fenêtre (les polices, donc la hauteur, varient d'une
+    // machine à l'autre)
+    await page.evaluate(() => document.getElementById('editeur').fit('all'));
+    await page.waitForTimeout(100);
+
     // lasso à la vraie souris (capture du pointeur comprise)
     const block = await page.evaluate(() => {
       const r = document.getElementById('editeur').shadowRoot
@@ -189,7 +195,12 @@ server.listen(0, async () => {
         x1: (client.left + client.right) / 2,
         y1: (client.top + client.bottom) / 2,
         x2: (api.left + api.right) / 2,
-        y2: svg.bottom + 30 // sous tout le diagramme : en fin de diagramme
+        // dans la partie visible du dessin, sous les messages : les
+        // polices (donc la hauteur) varient d'une machine à l'autre
+        y2: Math.min(svg.bottom - 5,
+          root.querySelector('.urban-sequence-scroll')
+            .getBoundingClientRect().bottom - 5,
+          window.innerHeight - 5)
       };
     });
     const countBefore = await page.evaluate(() =>
@@ -206,8 +217,14 @@ server.listen(0, async () => {
         const created = items.find((item) =>
           item.id === editor.getSelection()[0]?.id);
         return items.length === count + 1 && created?.from === 'C'
-          && created.to === 'A' && items.at(-1) === created;
+          && created.to === 'A';
       }, countBefore));
+    // remettre le diagramme et le zoom comme avant pour la suite
+    await page.evaluate(() => {
+      const editor = document.getElementById('editeur');
+      editor.undo();
+      editor.zoomTo(1);
+    });
     await page.click('#toolbox-hote');
 
     // fenêtre intégrée : l'hôte sans grille n'appelle pas preventDefault
