@@ -11,7 +11,7 @@ d'annexe `link { ref, label? }`, publiée en 0.2.0 et encore utilisée
 par aucun hôte, est remplacée par `reference { cle, type, nom? }`,
 alignée sur urban-bpmn et urban-dmn :
 
-- `ItemLink` / `ExtendEntry.link` deviennent `ItemReference` /
+- `ItemLink` / `ExtendEntry.link` deviennent `ObjectReference` /
   `ExtendEntry.reference` ; `comportements.liens` devient
   `comportements.references` ;
 - l'hôte écrit `apply(id, { extend: { reference: { cle, type, nom } } })`
@@ -22,11 +22,12 @@ alignée sur urban-bpmn et urban-dmn :
 - démonstration : champs « Référence (clé / type / nom) » dans la
   grille.
 
-Documents attachés au diagramme entier (contrat : entrée d'annexe
-`diagram`, méthode `updateDiagram`, champ `extend` de `getModel()`,
-`comportements.documents` — ajouts compatibles) :
+Références du diagramme entier vers des objets de l'hôte (contrat :
+entrée d'annexe `diagram`, méthode `updateDiagram`, champ `extend` de
+`getModel()`, `comportements.references` — ajouts compatibles) :
 
-- annexe : `diagram: { documents: [{ type, cle, nom? }] }`, plus les
+- annexe : `diagram: { references: [{ cle, type, nom? }] }` (même
+  forme `ObjectReference` que la référence d'un élément), plus les
   clés propres de l'hôte, conservées sans être lues ;
 - `updateDiagram({ extend })` : fusion clé à clé (`null` retire),
   émet `urban-sequence-change`, s'annule et se rétablit, `READONLY` en
@@ -34,11 +35,11 @@ Documents attachés au diagramme entier (contrat : entrée d'annexe
   Mermaid illisible, l'annexe est modifiée quand même ;
 - lecture : `getModel().extend` (une copie), et le même `extend` dans
   `urban_sequence.parse` (Python) ;
-- rien sur le dessin ni dans les exports : l'hôte montre les
-  documents ;
+- rien sur le dessin ni dans les exports : l'hôte montre ces
+  références ;
 - démonstration : quand rien n'est sélectionné, la grille montre
-  « Diagramme » et ses documents (ajouter, modifier, retirer) ;
-  l'exemple « Commande » en porte deux ; le téléchargement
+  « Diagramme » et les objets rattachés (rattacher, modifier,
+  retirer) ; l'exemple « Commande » en porte deux ; le téléchargement
   `.extend.yaml` garde désormais `diagram` et les clés racine de
   l'hôte.
 

@@ -162,9 +162,9 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
 
     Rend ``{"autonumber", "participants", "items", "extend"}`` — la
     même forme que ``getModel()`` côté TypeScript (``extend`` : entrée
-    d'annexe du diagramme entier, ses documents par exemple). Lève
-    ``UrbanSequenceError`` avec ``code`` ``NOT_SEQUENCE`` ou
-    ``PARSE_ERROR`` (et ``line``).
+    d'annexe du diagramme entier, avec ses références vers des objets
+    de l'hôte). Lève ``UrbanSequenceError`` avec ``code``
+    ``NOT_SEQUENCE`` ou ``PARSE_ERROR`` (et ``line``).
     """
 
     if mermaid.strip() == "":

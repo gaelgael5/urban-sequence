@@ -57,13 +57,13 @@ formats:
 
   annexe:
     extension: .extend.yaml           # même nom que le .mmd
-    role: ce qui ne rentre pas dans Mermaid (description Markdown, icône, référence vers un objet de l'hôte, documents du diagramme)
+    role: ce qui ne rentre pas dans Mermaid (description Markdown, icône, références vers des objets de l'hôte)
     schema: |
       version: 1
       diagram:                        # le diagramme entier (absent tant qu'il est vide), écrit par l'hôte (updateDiagram)
-        documents:                    # documents attachés au diagramme
-          - type: <type>              # type du document chez l'hôte (contrat, spec…), format libre
-            cle: <clé ou adresse>     # désigne le document chez l'hôte, format libre, non interprété
+        references:                   # objets de l'hôte rattachés au diagramme (la carto d'Ossie, par exemple)
+          - cle: <clé>                # de l'objet chez l'hôte, format libre, non interprétée
+            type: <type>              # type de l'objet chez l'hôte
             nom: <nom lisible>        # facultatif
       items:
         <id>:                         # id d'un message, d'une note, d'un bloc ou alias d'un participant
@@ -76,7 +76,7 @@ formats:
             nom: <nom lisible>        # facultatif : info-bulle du marqueur
     orphelins: une entrée dont l'id n'existe plus est conservée et signalée (avertissement ORPHAN_ITEM)
     extensible: l'hôte peut ajouter ses propres clés sous un item, sous diagram ou à la racine ; le composant les conserve sans les lire
-    familles: "reference et documents ont les mêmes champs (cle, type, nom) que les références d'urban-bpmn et d'urban-dmn"
+    familles: "reference (un élément) et references (le diagramme) ont les mêmes champs (cle, type, nom) que les références d'urban-bpmn et d'urban-dmn"
 
 # ---------------------------------------------------------------------------
 # Modèle exposé (ce que reçoivent les événements et les méthodes)
@@ -125,7 +125,7 @@ methodes:
   "getSelection()": "→ [Item]"
   # édition (toutes émettent urban-sequence-change)
   "update(id, patch)": "modifie un item (champs du modèle et/ou extend)"
-  "updateDiagram({ extend })": "modifie l'entrée du diagramme entier dans l'annexe (ex. extend: { documents: [ … ] }) : fusion clé à clé, null retire une clé ; le Mermaid ne change pas ; patch mal formé → TypeError"
+  "updateDiagram({ extend })": "modifie l'entrée du diagramme entier dans l'annexe (ex. extend: { references: [ … ] }) : fusion clé à clé, null retire une clé ; le Mermaid ne change pas ; patch mal formé → TypeError"
   "insertParticipant({ id, label, type, index? })": ""
   "insertMessage({ from, to, label, arrow, after? })": "after = id ; sans after, à la fin"
   "insertNote({ position, participants, text, after? })": ""
@@ -219,14 +219,13 @@ comportements:
     edition: un clic sélectionne une barre (dans le dessin seulement, l'hôte ne reçoit aucun élément) ; Suppr la retire (ses lignes ou ses raccourcis), Échap la désélectionne ; pas en readonly
     texte: la forme d'origine est gardée (lignes ou raccourcis) ; aucune incidence sur le modèle du contrat
   references:
-    modele: "clé d'annexe reference { cle, type, nom? } sur un message ou un participant (typée ExtendEntry.reference / ItemReference, mêmes champs qu'urban-bpmn et urban-dmn) : l'hôte l'écrit depuis sa propre grille par apply(id, { extend: { reference } }) ou update ; reference: null la retire ; le composant n'interprète pas cle et ne navigue pas"
+    modele: "clé d'annexe reference { cle, type, nom? } sur un message ou un participant (typée ExtendEntry.reference / ObjectReference, mêmes champs qu'urban-bpmn et urban-dmn) : l'hôte l'écrit depuis sa propre grille par apply(id, { extend: { reference } }) ou update ; reference: null la retire ; le composant n'interprète pas cle et ne navigue pas"
     marqueur: "un pictogramme de lien sur chaque message et chaque participant dont la reference est valide (cle texte non vide), info-bulle = nom, sinon cle, suivi du type ; une reference mal formée est gardée telle quelle, sans marqueur"
     exports: aucun marqueur dans l'export SVG ; rien dans PlantUML ni Mermaid (la référence vit dans l'annexe)
-  documents:
-    modele: "entrée d'annexe diagram { documents: [{ type, cle, nom? }], … } (typée DiagramExtend / DiagramDocument) : l'hôte l'écrit par updateDiagram (sa grille, quand rien n'est sélectionné) et la lit par getModel().extend ; documents: null la retire"
-    dessin: rien sur le dessin ni dans les exports ; c'est l'hôte qui montre les documents
-    edition: "updateDiagram émet urban-sequence-change et s'annule comme toute modification ; readonly → READONLY ; Mermaid illisible : l'annexe est modifiée quand même (sans historique), rien n'est perdu"
-    python: urban_sequence.parse rend le même extend
+    diagramme: "entrée d'annexe diagram { references: [{ cle, type, nom? }], … } (typée DiagramExtend.references / ObjectReference[]) : l'hôte l'écrit par updateDiagram (sa grille, quand rien n'est sélectionné) et la lit par getModel().extend ; references: null la retire"
+    dessin_diagramme: rien sur le dessin ni dans les exports pour les références du diagramme ; c'est l'hôte qui les montre
+    edition_diagramme: "updateDiagram émet urban-sequence-change et s'annule comme toute modification ; readonly → READONLY ; Mermaid illisible : l'annexe est modifiée quand même (sans historique), rien n'est perdu"
+    python: urban_sequence.parse rend le même extend (références du diagramme comprises)
   icones:
     dessin: "un participant (ou acteur) dont l'annexe porte « icon: nom » présent dans icons est dessiné avec l'icône au-dessus de son nom (taille fixe, en haut et en bas), à la place du bonhomme d'un acteur ; elle suit le thème si le SVG utilise currentColor"
     inconnu: "nom absent du catalogue ou catalogue vide : dessin par défaut, sans avertissement"

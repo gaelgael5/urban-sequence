@@ -4297,8 +4297,8 @@ export class UrbanSequenceElement extends HTMLElement {
 
   /**
    * Modifie l'entrée d'annexe du diagramme entier (contrat :
-   * updateDiagram) — par exemple ses documents attachés :
-   * `updateDiagram({ extend: { documents: [ … ] } })`. Fusion clé à
+   * updateDiagram) — par exemple ses références vers des objets de
+   * l'hôte : `updateDiagram({ extend: { references: [ … ] } })`. Fusion clé à
    * clé, `null` retire une clé. Le Mermaid ne change pas ; émet
    * `urban-sequence-change`, s'annule comme toute modification. Un
    * Mermaid illisible n'empêche rien : l'annexe est gardée telle quelle

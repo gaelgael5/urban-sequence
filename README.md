@@ -63,11 +63,11 @@ avec les mêmes champs qu'urban-bpmn et urban-dmn —
 `cle` : il montre un pictogramme de lien sur le message ou le
 participant, avec le nom en info-bulle (absent des exports).
 
-Documents attachés au diagramme entier : quand rien n'est
-sélectionné, la grille de l'hôte les écrit dans l'entrée `diagram` de
-l'annexe —
-`element.updateDiagram({ extend: { documents: [ { type: 'contrat', cle: 'CTR-1', nom: 'API Commande' } ] } })`
-— et les relit par `element.getModel().extend.documents` (même champ
+Rattacher le diagramme entier à des objets de l'hôte : quand rien
+n'est sélectionné, la grille de l'hôte écrit leurs références (mêmes
+champs) dans l'entrée `diagram` de l'annexe —
+`element.updateDiagram({ extend: { references: [ { cle: 'DOM-COMMANDE', type: 'domaine', nom: 'Domaine Commande' } ] } })`
+— et les relit par `element.getModel().extend.references` (même champ
 `extend` dans `urban_sequence.parse`). Rien n'est dessiné : c'est
 l'hôte qui les montre ; la modification s'annule comme les autres.
 

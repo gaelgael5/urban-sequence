@@ -296,29 +296,30 @@ function createPropertyGrid(root) {
   };
 
   /** Rien n'est sélectionné : propriétés du diagramme entier, ici
-   * ses documents attachés (annexe `diagram.documents`), écrits par
-   * updateDiagram — c'est le chemin de la grille d'Ossie. */
+   * ses références vers des objets de l'hôte (annexe
+   * `diagram.references`, mêmes champs que la référence d'un élément),
+   * écrites par updateDiagram — c'est le chemin de la grille d'Ossie. */
   const buildDiagram = (editor) => {
     const readOnly = editor.readonly;
     current = { diagram: true };
     fields = [];
     const error = el('div', { className: 'grille-erreur' });
-    const list = el('div', { className: 'grille-documents' });
+    const list = el('div', { className: 'grille-references' });
 
-    const collect = () => [ ...list.querySelectorAll('.grille-document') ]
+    const collect = () => [ ...list.querySelectorAll('.grille-reference') ]
       .map((line) => {
-        const [ type, cle, nom ] = [ ...line.querySelectorAll('input') ]
+        const [ cle, type, nom ] = [ ...line.querySelectorAll('input') ]
           .map((input) => input.value.trim());
-        return nom === '' ? { type, cle } : { type, cle, nom };
+        return nom === '' ? { cle, type } : { cle, type, nom };
       })
-      .filter((doc) => doc.cle !== '' || doc.type !== '');
+      .filter((ref) => ref.cle !== '' || ref.type !== '');
     const commit = () => {
       error.textContent = '';
-      const documents = collect();
+      const references = collect();
       committing = true; // la grille montre déjà ce qu'elle écrit
       try {
         editor.updateDiagram({ extend: {
-          documents: documents.length === 0 ? null : documents } });
+          references: references.length === 0 ? null : references } });
       } catch (failure) {
         error.textContent = '[' + (failure.code ?? 'erreur') + '] '
           + failure.message;
@@ -326,22 +327,22 @@ function createPropertyGrid(root) {
         committing = false;
       }
     };
-    const addLine = (doc = {}) => {
+    const addLine = (reference = {}) => {
       const input = (key, label, placeholder) => {
         const control = el('input', { type: 'text', disabled: readOnly,
-          placeholder, value: doc[key] ?? '' });
+          placeholder, value: reference[key] ?? '' });
         control.setAttribute('aria-label', label);
         control.addEventListener('change', commit);
         return control;
       };
-      const line = el('div', { className: 'grille-document' },
-        input('type', 'Type du document', 'type (ex. contrat)'),
-        input('cle', 'Clé ou adresse du document', 'clé ou adresse'),
-        input('nom', 'Nom du document', 'nom (facultatif)'));
+      const line = el('div', { className: 'grille-reference' },
+        input('cle', 'Clé de l’objet', 'clé (ex. DOM-COMMANDE)'),
+        input('type', 'Type de l’objet', 'type (ex. domaine)'),
+        input('nom', 'Nom de l’objet', 'nom (facultatif)'));
       if (!readOnly) {
         const remove = el('button', { type: 'button',
-          title: 'Retirer ce document' }, '×');
-        remove.setAttribute('aria-label', 'Retirer ce document');
+          title: 'Retirer cette référence' }, '×');
+        remove.setAttribute('aria-label', 'Retirer cette référence');
         remove.addEventListener('click', () => {
           line.remove();
           commit();
@@ -351,18 +352,19 @@ function createPropertyGrid(root) {
       list.append(line);
       return line;
     };
-    for (const doc of editor.getModel().extend.documents ?? []) {
-      addLine(doc);
+    for (const reference of editor.getModel().extend.references ?? []) {
+      addLine(reference);
     }
     const children = [
       el('div', { className: 'grille-titre' }, 'Diagramme'),
       el('p', { className: 'grille-vide' }, EMPTY),
-      el('div', { className: 'grille-sous-titre' }, 'Documents attachés'),
+      el('div', { className: 'grille-sous-titre' },
+        'Objets de l’hôte rattachés'),
       list
     ];
     if (!readOnly) {
       const add = el('button', { type: 'button',
-        className: 'grille-ajouter' }, '+ Ajouter un document');
+        className: 'grille-ajouter' }, '+ Rattacher un objet');
       add.addEventListener('click',
         () => addLine().querySelector('input').focus());
       children.push(add);

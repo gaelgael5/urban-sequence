@@ -79,10 +79,10 @@ def test_extend_entries_are_exposed_and_wrapped():
 
 def test_diagram_entry_is_exposed():
     text = "sequenceDiagram\n  A->>B: x\n"
-    documents = [{"type": "contrat", "cle": "DOC-1", "nom": "API"}]
+    references = [{"cle": "DOM-1", "type": "domaine", "nom": "Commande"}]
     model = parse(text, {"version": 1, "items": {},
-                         "diagram": {"documents": documents}})
-    assert model["extend"] == {"documents": documents}
+                         "diagram": {"references": references}})
+    assert model["extend"] == {"references": references}
     assert parse(text)["extend"] == {}
     assert parse(text, {"version": 1, "diagram": "x"})["extend"] \
         == {"value": "x"}

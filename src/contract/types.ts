@@ -39,40 +39,31 @@ export type ArrowKind =
   | 'solid-async'
   | 'dotted-async';
 
-/** Référence d'un élément vers un objet de l'hôte (clé d'annexe
- * `reference`) — mêmes champs qu'urban-bpmn et urban-dmn : `cle`
+/** Référence vers un objet de l'hôte (un objet de la carto d'Ossie,
+ * par exemple) — mêmes champs qu'urban-bpmn et urban-dmn : `cle`
  * identifie l'objet chez l'hôte (format libre, non interprété),
- * `type` est son type chez l'hôte, `nom` son nom lisible (info-bulle
- * du marqueur). */
-export interface ItemReference {
+ * `type` est son type chez l'hôte, `nom` son nom lisible. Portée par
+ * un élément (`reference`) ou par le diagramme entier (`references`). */
+export interface ObjectReference {
   cle: string;
   type: string;
   nom?: string;
 }
 
 /** Entrée d'annexe d'un item : description Markdown, icône, référence
- * vers un objet de l'hôte, clés libres de l'hôte. */
+ * vers un objet de l'hôte (message ou participant, info-bulle du
+ * marqueur = nom), clés libres de l'hôte. */
 export interface ExtendEntry {
   description?: string;
   icon?: string;
-  reference?: ItemReference;
+  reference?: ObjectReference;
   [hostKey: string]: unknown;
 }
 
-/** Document attaché au diagramme entier (annexe : `diagram.documents`)
- * — mêmes champs qu'une référence : `cle` désigne le document chez
- * l'hôte (clé ou adresse, format libre, non interprété), `type` son
- * type, `nom` son nom lisible. */
-export interface DiagramDocument {
-  type: string;
-  cle: string;
-  nom?: string;
-}
-
-/** Entrée d'annexe du diagramme entier : documents attachés, clés
- * libres de l'hôte. */
+/** Entrée d'annexe du diagramme entier : références vers des objets
+ * de l'hôte, clés libres de l'hôte. */
 export interface DiagramExtend {
-  documents?: DiagramDocument[];
+  references?: ObjectReference[];
   [hostKey: string]: unknown;
 }
 

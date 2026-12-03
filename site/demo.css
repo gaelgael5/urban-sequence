@@ -259,26 +259,26 @@ main {
   gap: 4px 12px;
 }
 
-/* Documents du diagramme (rien n'est sélectionné) */
+/* Références du diagramme (rien n'est sélectionné) */
 .grille-sous-titre {
   margin: 12px 0 6px;
   color: var(--muted);
   font-size: 13px;
 }
 
-.grille-documents {
+.grille-references {
   display: grid;
   gap: 6px;
 }
 
-.grille-document {
+.grille-reference {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1.2fr) auto;
   gap: 6px;
   align-items: center;
 }
 
-.grille-document input {
+.grille-reference input {
   min-width: 0;
   font: inherit;
   padding: 4px 6px;
@@ -288,7 +288,7 @@ main {
   color: var(--text);
 }
 
-.grille-document button,
+.grille-reference button,
 .grille-ajouter {
   font: inherit;
   padding: 3px 8px;
@@ -304,12 +304,12 @@ main {
 }
 
 @media (max-width: 520px) {
-  .grille-document {
+  .grille-reference {
     grid-template-columns: minmax(0, 1fr);
     padding-bottom: 6px;
     border-bottom: 1px solid var(--border);
   }
-  .grille-document button {
+  .grille-reference button {
     justify-self: start;
   }
 }
