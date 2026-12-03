@@ -114,6 +114,13 @@ d'erreur, formats stockés, délégués) est **figée** dans
 ce qui n'y figure pas est interne. Les libellés et messages d'erreur
 ne font pas partie du contrat : un hôte s'appuie sur les codes.
 
+## Export SVG
+
+`await element.exportSvg()` rend un SVG autonome du diagramme
+courant (thème actif, styles intégrés, sans repères d'édition, à
+100 %). Sans élément : `import { toSvg } from '…/urban-sequence.js'`
+puis `toSvg(texteMermaid)` (options : `palette`, `participantGap`).
+
 ## Import PlantUML — correspondances
 
 `importPlantUml(text)` (et la fonction pure `fromPlantUml`)

@@ -474,6 +474,12 @@ export async function wire(mod, { fixturesBase }) {
       extendToYaml(editor.getSource().extend), 'text/yaml');
   });
 
+  // Export SVG autonome (contrat : exportSvg), thème actif compris.
+  document.getElementById('dl-svg').addEventListener('click', async () => {
+    download(currentName + '.svg', await editor.exportSvg(),
+      'image/svg+xml');
+  });
+
   // Import / export Mermaid (contrat : importMermaid, exportMermaid)
   document.getElementById('export-sans-ids')
     .addEventListener('click', () => {

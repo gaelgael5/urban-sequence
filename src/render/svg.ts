@@ -130,14 +130,36 @@ function actorSvg(cx: number, topY: number): string {
     + `</g>`;
 }
 
+/** Mise en page sans indices de description (export autonome). */
+function withoutHints(layout: Layout): Layout {
+  const strip = <T extends { descriptionHint?: string }>(shape: T): T => {
+    const copy = { ...shape };
+    delete copy.descriptionHint;
+    return copy;
+  };
+  return {
+    ...layout,
+    columns: layout.columns.map(strip),
+    messages: layout.messages.map(strip),
+    notes: layout.notes.map(strip),
+    blocks: layout.blocks.map(strip)
+  };
+}
+
 export function renderSvg(
   layout: Layout,
   palette: Palette,
   selected: ReadonlySet<string> = new Set(),
   /** Échelle d'affichage (zoom) : taille du SVG, pas ses coordonnées
    * (viewBox inchangée) — 1 pour un export. */
-  scale = 1
+  scale = 1,
+  /** Export autonome : sans repères d'édition (pastilles de
+   * description). */
+  options: { exportMode?: boolean } = {}
 ): string {
+  if (options.exportMode) {
+    layout = withoutHints(layout);
+  }
   const out: string[] = [];
   const groupAttrs = (id: string) =>
     `data-item-id="${ esc(id) }"`

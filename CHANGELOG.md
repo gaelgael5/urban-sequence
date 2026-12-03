@@ -6,6 +6,20 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Export SVG autonome (contrat : `exportSvg()`, fonction pure
+`toSvg(mermaid, options?)`) :
+
+- même dessin que le composant, styles intégrés (aucune variable CSS
+  de la page : le thème actif est résolu), sans sélection, survol ni
+  repères d'édition (pastilles de description), toujours à 100 %
+  quel que soit le zoom ; la pile de polices finit toujours par une
+  famille générique (`sans-serif` ajouté au besoin) ;
+- `toSvg` fonctionne sans élément dans la page (options : `palette`,
+  `participantGap`) et lève `NOT_SEQUENCE` / `PARSE_ERROR` ;
+- diagramme vide : un SVG valide « Diagramme vide » ;
+  `getDiagramSvg()` (vignette) rend désormais le même SVG ;
+- démonstration : téléchargement « .svg ».
+
 Zoom (contrat : propriété / attribut `zoom`, méthodes `zoomIn()`,
 `zoomOut()`, `zoomTo(niveau)`, `fit(mode)`, événement
 `urban-sequence-zoom`, `comportements.zoom` — ajouts compatibles) :

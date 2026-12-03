@@ -25,6 +25,7 @@ import {
   type ErrorDetail
 } from '../errors.ts';
 import { fromPlantUml } from '../convert/fromPlantUml.ts';
+import { svgOfModel } from '../convert/toSvg.ts';
 import {
   SequenceDocument,
   type InsertPlace,
@@ -3987,22 +3988,17 @@ export class UrbanSequenceElement extends HTMLElement {
   /** → SVG courant, autonome (styles et thème intégrés), pour une
    * vignette (contrat : getDiagramSvg). */
   getDiagramSvg(): Promise<string> {
-    if (this.#doc === null) {
-      return Promise.resolve(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
-        + 'height="40"><text x="10" y="25">(aucun diagramme)</text>'
-        + '</svg>');
-    }
-    const layout = layoutDiagram(
-      this.#doc.getRenderModel(), effectiveFontFamily(this), measure,
-        { participantGap: this.participantGap });
-    if (layout === null) {
-      return Promise.resolve(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
-        + 'height="40"><text x="10" y="25">(diagramme vide)</text>'
-        + '</svg>');
-    }
-    return Promise.resolve(renderSvg(layout, resolvedPalette(this)));
+    return this.exportSvg();
+  }
+
+  /** SVG autonome du diagramme courant (contrat : exportSvg) : thème
+   * actif, styles intégrés, sans sélection ni repères d'édition,
+   * toujours à 100 % quel que soit le zoom. */
+  exportSvg(): Promise<string> {
+    const model = this.#doc?.getRenderModel()
+      ?? { title: null, autonumber: false, participants: [], rows: [] };
+    return Promise.resolve(
+      svgOfModel(model, resolvedPalette(this), this.participantGap));
   }
 
   /**
