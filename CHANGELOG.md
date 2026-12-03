@@ -4,6 +4,200 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## Non publiée
+
+Icônes de participants fournies par l'hôte (contrat : propriété
+`icons`, clé d'annexe `icon`, `comportements.icones` — ajouts
+compatibles) :
+
+- l'hôte donne son catalogue `{ nom: '<svg …>' }` ; un participant ou
+  un acteur dont l'annexe porte `icon: nom` est dessiné avec l'icône
+  au-dessus de son nom (26 px, en haut et en bas), à la place du
+  bonhomme ; `currentColor` suit le thème ; le composant ne livre
+  aucune icône ;
+- SVG **assaini** à l'entrée : ni script, ni attribut `on…`, ni lien
+  externe, ni `foreignObject` ;
+- nom inconnu ou catalogue absent : dessin par défaut, sans
+  avertissement ; le choix vit dans l'annexe, jamais dans le `.mmd` ;
+- exports : `exportSvg` / `toSvg` (options `icons`, `extend`)
+  intègrent l'icône ; `exportPlantUml` l'écrit en commentaire ;
+- démonstration : trois icônes d'exemple fournies par la page hôte,
+  champ « Icône » dans la grille de propriétés, l'API de l'exemple
+  « Commande » en porte une.
+
+Export PlantUML (contrat : `exportPlantUml()`, fonction pure
+`toPlantUml(mermaid)`) :
+
+- `@startuml … @enduml` : participants et acteurs (tous déclarés,
+  dans l'ordre), les 8 flèches, notes, blocs et branches,
+  `autonumber`, titre ; identifiants en commentaires `' @id` ; une
+  ligne non convertie devient `' [non converti] …`, jamais perdue sans
+  trace ; tableau des correspondances et des pertes au README ;
+- échappement symétrique : `~` doublé, marques Creole, `<` et `\n`
+  littéral précédés de `~` ; l'import PlantUML défait l'échappement,
+  et garde désormais les lettres accentuées dans les alias (un alias
+  `É` créait un participant en double) ;
+- **CI** : chaque fixture exportée est vérifiée par le vrai PlantUML
+  (version épinglée, empreinte contrôlée) ; tests d'aller-retour export
+  → import sur toutes les fixtures ;
+- démonstration : téléchargement « .puml ».
+
+Export SVG autonome (contrat : `exportSvg()`, fonction pure
+`toSvg(mermaid, options?)`) :
+
+- même dessin que le composant, styles intégrés (aucune variable CSS
+  de la page : le thème actif est résolu), sans sélection, survol ni
+  repères d'édition (pastilles de description), toujours à 100 %
+  quel que soit le zoom ; la pile de polices finit toujours par une
+  famille générique (`sans-serif` ajouté au besoin) ;
+- `toSvg` fonctionne sans élément dans la page (options : `palette`,
+  `participantGap`) et lève `NOT_SEQUENCE` / `PARSE_ERROR` ;
+- diagramme vide : un SVG valide « Diagramme vide » ;
+  `getDiagramSvg()` (vignette) rend désormais le même SVG ;
+- démonstration : téléchargement « .svg ».
+
+Zoom (contrat : propriété / attribut `zoom`, méthodes `zoomIn()`,
+`zoomOut()`, `zoomTo(niveau)`, `fit(mode)`, événement
+`urban-sequence-zoom`, `comportements.zoom` — ajouts compatibles) :
+
+- commandes dans la barre du composant, hors du dessin : −, niveau
+  (clic = 100 %), +, ajuster à la largeur, tout afficher ; présentes
+  aussi en lecture seule ;
+- Ctrl/Cmd + molette et pincement zooment autour du pointeur (la
+  molette seule fait défiler) ; Ctrl/Cmd + `+`, `-`, `0` ;
+- de 25 % à 400 %, paliers 25, 50, 75, 100, 125, 150, 200, 300, 400 ;
+  le mode ajusté tient au redimensionnement tant qu'aucun niveau
+  n'est choisi ;
+- clic au plus près, lasso, tracé, déplacement de participant,
+  double-clic (le champ suit le zoom) marchent à tous les niveaux ;
+- le zoom ne touche ni au Mermaid ni à l'annexe, n'émet pas de
+  changement ; vignette et exports à 100 % ;
+- démonstration : le zoom est retenu dans l'espace de travail.
+
+Espace entre les participants (contrat : propriété `participantGap`,
+attribut `participant-gap`, ajout compatible) :
+
+- l'hôte règle l'écart minimal entre deux boîtes de participants
+  voisines (bord à bord, 42 px par défaut, dessin inchangé sans
+  réglage) ; les libellés longs, notes et blocs élargissent toujours
+  l'espace ; valeur invalide → 42 ; le dessin se recalcule aussitôt,
+  sélection gardée ;
+- démonstration : réglage dans les options d'intégration.
+
+Déplacer un participant (contrat :
+`comportements.deplacement.participant`, ajout compatible) :
+
+- **Ctrl+clic (Cmd sur Mac) sur son étiquette, ou double-clic en
+  gardant le second appui, puis glisser** à gauche ou à droite : un
+  repère vertical montre sa future place, il la prend au relâchement
+  (sa ligne de vie et ses messages suivent). Un appui simple glissé
+  trace toujours un message ; Ctrl+clic sans glisser ajoute à la
+  sélection ; un double-clic relâché édite le nom ;
+- **flèches gauche / droite** sur un participant sélectionné ;
+- réécriture : l'ordre des lignes `participant` / `actor` change, les
+  participants implicites concernés sont déclarés ; alias, messages,
+  notes et blocs inchangés ; même place, hors du dessin ou Échap :
+  rien ; annulable ; pas en lecture seule.
+
+Relier un élément à un objet de l'hôte (contrat : clé d'annexe `link`,
+type `ExtendEntry.link` / `ItemLink`, `comportements.liens` — ajouts
+compatibles) :
+
+- le modèle prévoit le lien : `link: { ref, label? }` dans l'annexe
+  d'un élément ; l'hôte l'écrit depuis sa propre grille par
+  `apply(id, { extend: { link } })` (ou `update`), `link: null` le
+  retire ; le composant n'interprète pas `ref` et ne navigue pas ;
+- pictogramme de lien sur les messages et les participants reliés,
+  info-bulle = libellé (sinon référence) ; lien mal formé gardé tel
+  quel, sans marqueur ; absent des exports ; annulable ;
+- démonstration : champs « Lien (réf.) » et « Lien (libellé) » dans
+  la grille de l'hôte (onglet Propriétés).
+
+Barres d'activation (contrat : `comportements.activations`, code
+`UNMATCHED_DEACTIVATE` — ajouts compatibles ; le modèle du contrat ne
+change pas, l'hôte ne reçoit rien de nouveau) :
+
+- dessin des barres sur les lignes de vie, depuis les raccourcis
+  `A->>+B` / `B-->>-A` et les lignes `activate` / `deactivate` ;
+  activations imbriquées empilées et décalées ; une activation jamais
+  fermée va jusqu'en bas ; `deactivate` sans activation ouverte :
+  avertissement `UNMATCHED_DEACTIVATE`, la ligne est gardée ;
+- **tirer verticalement le long d'une ligne de vie** (sans la
+  quitter) trace une barre, pas une flèche : `activate X` après le
+  message le plus proche du départ, `deactivate X` après celui le plus
+  proche du relâchement ; un aperçu se cale pendant le geste. Revenir
+  sur sa propre ligne de vie après l'avoir quittée fait toujours un
+  message vers soi-même ;
+- un clic sélectionne une barre, Suppr la retire (ses lignes ou ses
+  raccourcis), Échap la désélectionne ; annulable ; pas en lecture
+  seule ;
+- PlantUML : l'import convertit `activate` / `deactivate` et `++` /
+  `--` ; l'export écrit `++` / `--` et fusionne deux changements
+  d'activation d'un participant sur le même message (PlantUML les
+  refuse), vérifié par le vrai PlantUML.
+
+Compatibilité Mermaid 11 (contrat : `import_export.mermaid`,
+`exportMermaid({ withIds, withTypes })` — ajouts compatibles) :
+
+- version annoncée : **Mermaid 11**, vérifiée par un test qui fait
+  lire chaque fixture exportée par Mermaid 11.17.2 (dépendance de test
+  seulement, le composant ne l'embarque pas) ;
+- un `;` dans un texte (Mermaid le refuse) s'écrit `#59;` ; les codes
+  numériques `#nn;` sont décodés dans le modèle, dans les deux
+  parseurs (TypeScript et Python, parité vérifiée) ; un texte chargé
+  tel quel reste réécrit sans perte, `exportMermaid()` rend toujours un
+  texte valide ;
+- `exportMermaid({ withTypes: true })` : une icône nommée comme un
+  type de participant Mermaid 11 (`database`, `queue`, `collections`,
+  `boundary`, `control`, `entity`) s'exporte en
+  `participant A@{ "type" : … }` ; la syntaxe est relue et conservée
+  par les deux parseurs ; l'import PlantUML écrit aussi ses `;` en
+  `#59;` ;
+- démonstration : « .mmd sans ids » exporte avec les types.
+
+Double-clic sur une étiquette (contrat : `comportements.texte.double_clic`,
+ajout compatible) :
+
+- un champ de saisie se pose sur le texte d'un message, le nom d'un
+  participant, le texte d'une note ou la condition d'une branche de
+  bloc (`alt`, `else`, `loop`…) ; Entrée ou quitter le champ valide,
+  Échap annule (aucun événement) ; une seule ligne du Mermaid change ;
+- participant : un nom vide est refusé ; un participant implicite
+  reçoit sa déclaration `participant X as Nom` sans changer l'ordre
+  des participants (les implicites qui le précèdent sont déclarés avec
+  lui) ; les messages gardent l'identifiant ;
+- la modification passe par `update` : événement de changement,
+  annuler / rétablir, fenêtre de propriétés à jour ;
+- un `;` saisi s'écrit `#59;` (voir « Compatibilité Mermaid 11 »).
+
+Annuler / rétablir (contrat : `undo()`, `redo()`, `canUndo`,
+`canRedo`, `undoDepth` / attribut `undo-depth`, événement
+`urban-sequence-history`, `comportements.annulation` — ajouts
+compatibles) :
+
+- toute modification du diagramme faite dans l'éditeur s'annule et se
+  rétablit **à l'identique** (Mermaid et annexe) : dessin, boîte à
+  outils, fenêtre de propriétés, `apply`, méthodes d'édition, vue
+  source (une rafale de frappe = une action) ;
+- profondeur réglable (100 par défaut) ; `setSource`, `importMermaid`
+  et `importPlantUml` vident l'historique, enregistrer (`getSource`)
+  non ;
+- Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z, Ctrl+Y quand le dessin a le focus ;
+  boutons ↶ ↷ dans la barre d'édition ; refus `READONLY` en lecture
+  seule ;
+- démonstration : boutons Annuler / Rétablir dans la boîte à outils
+  de l'hôte, grisés selon `urban-sequence-history`.
+
+Correction — barre « Encadrer » (bug signalé dans Ossie-studio) :
+
+- avec `toolbox="none"`, la barre « Encadrer » flottait en haut à
+  droite et cachait l'en-tête du dernier participant. La **barre
+  d'édition** au-dessus du dessin est désormais présente dès que le
+  diagramme est modifiable, boîte à outils intégrée ou non : la barre
+  « Encadrer » y vit toujours (grisée sans sélection, espace réservé),
+  ne recouvre jamais le dessin, reste visible au défilement et passe à
+  la ligne si la place manque. Absente en lecture seule.
+
 ## 0.1.1 — 2026-12-02
 
 Tracer un message au dessin (contrat : `comportements.trace`, ajout

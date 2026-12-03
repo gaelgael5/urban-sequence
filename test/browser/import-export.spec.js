@@ -129,14 +129,16 @@ describe('import / export Mermaid', () => {
     const { warnings } = element.importMermaid(
       'sequenceDiagram\n'
       + '  A->>B: ok\n'
+      + '  create participant C\n'
       + '  activate B\n'
       + '  deactivate B\n');
     expect(element.getSource().extend).toEqual({ version: 1, items: {} });
     const texts = warnings.map((warning) => warning.message);
+    expect(texts.some((message) => message.includes('create participant C')))
+      .toBe(true);
+    // activate / deactivate sont compris (barres d'activation)
     expect(texts.some((message) => message.includes('activate B')))
-      .toBe(true);
-    expect(texts.some((message) => message.includes('deactivate B')))
-      .toBe(true);
+      .toBe(false);
   });
 
   it('import émet urban-sequence-change ; readonly refuse', async () => {

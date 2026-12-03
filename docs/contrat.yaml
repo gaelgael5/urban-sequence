@@ -64,6 +64,10 @@ formats:
         <id>:                         # id d'un message, d'une note, d'un bloc ou alias d'un participant
           description: |              # Markdown
             …
+          icon: <nom>                 # participant : icône du catalogue de l'hôte (propriété icons)
+          link:                       # lien vers un objet de l'hôte, écrit par l'hôte (apply / update)
+            ref: <identifiant>        # chez l'hôte, format libre, non interprété
+            label: <nom lisible>      # facultatif : info-bulle du marqueur
     orphelins: une entrée dont l'id n'existe plus est conservée et signalée (avertissement ORPHAN_ITEM)
     extensible: l'hôte peut ajouter ses propres clés sous un item ; le composant les conserve sans les lire
 
@@ -96,6 +100,12 @@ proprietes:
   readonly: { type: boolean, defaut: false }
   toolbox: { type: "default|none", defaut: default, role: "none masque la boîte à outils intégrée (l'hôte fournit la sienne)" }
   view: { type: "diagram|source", defaut: diagram, role: bascule dessin / texte Mermaid }
+  icons: { type: "object { nom: svg }", defaut: "{}", role: "catalogue d'icônes de participants fourni par l'hôte (le composant n'en livre aucune) ; SVG assaini à l'entrée (ni script, ni on…, ni lien externe, ni foreignObject)" }
+  zoom: { type: "number | fit-width | fit-all", defaut: 1, attribut: zoom, role: "niveau d'affichage (1 = 100 %, borné à 0,25–4) ou mode ajusté ; en lecture, le niveau courant" }
+  participantGap: { type: number, defaut: 42, attribut: participant-gap, role: "écart minimal en px entre deux boîtes de participants voisines (bord à bord) ; les libellés longs élargissent toujours l'espace ; invalide → 42" }
+  undoDepth: { type: int, defaut: 100, attribut: undo-depth, role: "nombre d'actions annulables (0 = pas d'historique)" }
+  canUndo: { type: boolean, lecture_seule: true, role: une annulation est possible }
+  canRedo: { type: boolean, lecture_seule: true, role: un rétablissement est possible }
 
 methodes:
   "setSource({ mermaid, extend })": "charge le diagramme et son annexe (extend facultatif)"
@@ -119,10 +129,18 @@ methodes:
   # import / export (voir import_export)
   "importMermaid(text)": "→ { warnings } — charge un Mermaid venu d'un autre outil, attribue les identifiants manquants"
   "importPlantUml(text)": "→ { warnings } — convertit un diagramme de séquence PlantUML en Mermaid, puis le charge"
-  "exportMermaid({ withIds })": "→ string — withIds=false retire les commentaires %% @id (défaut true)"
+  "exportMermaid({ withIds, withTypes })": "→ string, lisible par Mermaid 11 — withIds=false retire les commentaires %% @id (défaut true) ; withTypes=true écrit @{ \"type\" : … } pour les participants dont l'icône porte le nom d'un type Mermaid 11 (database, queue, collections, boundary, control, entity ; défaut false)"
   "exportPlantUml()": "→ string — @startuml … @enduml"
   "exportSvg()": "→ Promise<string> — SVG autonome (styles intégrés), lisible hors du composant"
   "setAutonumber(value)": "false | true | { start, step }"
+  # zoom (voir comportements.zoom) — n'émettent pas urban-sequence-change
+  "zoomIn()": "palier suivant (25, 50, 75, 100, 125, 150, 200, 300, 400 %)"
+  "zoomOut()": "palier précédent"
+  "zoomTo(level)": "niveau donné (1 = 100 %), borné à 0,25–4"
+  "fit(mode)": "« width » / « fit-width » : ajusté à la largeur ; « all » / « fit-all » : tout le dessin dans la zone"
+  # historique (voir comportements.annulation)
+  "undo()": "annule la dernière modification ; sans effet s'il n'y a rien à annuler"
+  "redo()": "rétablit la dernière modification annulée ; sans effet s'il n'y a rien à rétablir"
 
 evenements:
   urban-sequence-change:
@@ -136,6 +154,12 @@ evenements:
     preventDefault: la petite fenêtre de propriétés intégrée ne s'affiche pas — l'hôte affiche son propre composant (ex. property grid d'Ossie)
   urban-sequence-error:
     detail: { code: string, message: string, line: "int, facultatif", id: "string, facultatif" }
+  urban-sequence-zoom:
+    detail: { zoom: number, mode: "fixed | fit-width | fit-all" }
+    moment: quand le niveau ou le mode change ; le composant ne mémorise rien, l'hôte peut retenir le choix
+  urban-sequence-history:
+    detail: { canUndo: boolean, canRedo: boolean }
+    moment: quand canUndo ou canRedo change (modification, annulation, rétablissement, document rechargé)
 
 delegues:
   textEditor:
@@ -148,6 +172,7 @@ codes_erreur:
   PARSE_ERROR: Mermaid invalide (line renseignée) — le texte est conservé, le dessin affiche l'erreur
   NOT_SEQUENCE: le texte n'est pas un sequenceDiagram
   UNKNOWN_ID: id inconnu passé à une méthode
+  UNMATCHED_DEACTIVATE: avertissement — « deactivate X » sans activation ouverte de X ; le diagramme s'affiche, la ligne est gardée telle quelle
   SELECTION_NOT_CONTIGUOUS: wrap sur une sélection non continue
   INVALID_MOVE: déplacement impossible (premier ou dernier élément)
   ORPHAN_ITEM: avertissement — entrée d'annexe sans item correspondant
@@ -167,19 +192,52 @@ comportements:
     lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne
   trace:
-    geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; relâché sur le participant de départ : message vers lui-même ; ailleurs, sans avoir glissé, ou Échap : rien ne change"
+    geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; revenu sur le participant de départ après l'avoir quitté : message vers lui-même ; glissé verticalement le long de sa ligne de vie : barre d'activation (voir activations) ; ailleurs, sans avoir glissé, ou Échap : rien ne change"
     ecart: "appui maintenu (ou glissement) : les éléments sous la place d'insertion s'écartent d'environ 1 cm, la flèche provisoire suit le curseur, à sa hauteur, et l'écart qui suit le pointeur montre la place où le message atterrira"
     disponibilite: quelle que soit la valeur de toolbox, jamais en readonly
     coexistence: un appui sur la boîte d'un participant ou à quelques pixels de sa ligne de vie (hors flèche, note ou bloc touchés) démarre un tracé ; ailleurs dans le vide, un lasso
+  zoom:
+    commandes: "barre du composant, hors du dessin : −, niveau (clic = 100 %), +, ajuster à la largeur, tout afficher ; présentes aussi en readonly"
+    souris: Ctrl/Cmd + molette et pincement zooment autour du pointeur ; la molette seule fait défiler
+    clavier: "Ctrl/Cmd + « + » ou « = », « - », « 0 » quand le composant a le focus"
+    bornes: de 25 % à 400 %
+    ajuste: "fit-width / fit-all tient au redimensionnement tant que l'utilisateur ne choisit pas un autre niveau"
+    interactions: clic, lasso, tracé, déplacement, double-clic et fenêtre de propriétés marchent à tous les niveaux
+    neutre: le zoom ne modifie ni le Mermaid ni l'annexe, n'émet pas urban-sequence-change ; les exports (SVG, vignette) sont à 100 %
+  activations:
+    dessin: "barres d'activation sur les lignes de vie, depuis les raccourcis + / - des messages (A->>+B active B, B-->>-A désactive B) et les lignes activate X / deactivate X ; imbriquées, elles s'empilent décalées ; jamais fermée, la barre va jusqu'en bas"
+    creation: "tirer verticalement le long de la ligne de vie d'un participant (sans la quitter) trace une barre, pas une flèche : activate X après le message le plus proche du départ, deactivate X après le message le plus proche du relâchement (le même : jusqu'au suivant)"
+    edition: un clic sélectionne une barre (dans le dessin seulement, l'hôte ne reçoit aucun élément) ; Suppr la retire (ses lignes ou ses raccourcis), Échap la désélectionne ; pas en readonly
+    texte: la forme d'origine est gardée (lignes ou raccourcis) ; aucune incidence sur le modèle du contrat
+  liens:
+    modele: "clé d'annexe link { ref, label? } sur un élément (typée ExtendEntry.link) : l'hôte l'écrit depuis sa propre grille par apply(id, { extend: { link } }) ou update ; link: null la retire ; le composant n'interprète pas ref et ne navigue pas"
+    marqueur: un pictogramme de lien sur chaque message et chaque participant dont le link est valide (ref texte non vide), info-bulle = label, sinon ref ; un link mal formé est gardé tel quel, sans marqueur
+    exports: aucun marqueur dans l'export SVG ; rien dans PlantUML ni Mermaid (le lien vit dans l'annexe)
+  icones:
+    dessin: "un participant (ou acteur) dont l'annexe porte « icon: nom » présent dans icons est dessiné avec l'icône au-dessus de son nom (taille fixe, en haut et en bas), à la place du bonhomme d'un acteur ; elle suit le thème si le SVG utilise currentColor"
+    inconnu: nom absent du catalogue ou catalogue vide : dessin par défaut, sans avertissement
+    stockage: le choix est dans l'annexe, jamais dans le .mmd
+    exports: "exportSvg / toSvg intègrent l'icône ; exportPlantUml écrit le participant et l'icône en commentaire « ' icône : nom »"
+  annulation:
+    perimetre: "les modifications du diagramme faites dans l'éditeur (dessin, boîte à outils, fenêtre de propriétés, apply, méthodes d'édition, vue source) ; pas l'état de l'interface (sélection, vue, thème)"
+    exactitude: annuler rend le Mermaid et l'annexe d'avant à l'identique ; une nouvelle modification après une annulation vide le rétablissement
+    frappe: une rafale de frappe dans la vue source compte pour une seule action
+    profondeur: undoDepth dernières actions ; au-delà, les plus anciennes sont oubliées
+    remise_a_zero: "setSource, importMermaid et importPlantUml (autre document) ; lire getSource (enregistrer) ne vide pas l'historique"
+    clavier: "Ctrl/Cmd+Z annule, Ctrl/Cmd+Maj+Z ou Ctrl+Y rétablit, quand le dessin a le focus (un champ de saisie garde son annulation native)"
+    boutons: ↶ ↷ dans la barre d'édition avec la boîte à outils intégrée ; absents avec toolbox="none" et en readonly
+    readonly: undo() et redo() refusent avec READONLY
   deplacement:
     commandes: boutons ▲ ▼ près de l'élément sélectionné, flèches haut/bas du clavier
     blocs: au bord d'un bloc, l'élément en sort ou y entre ; une ligne de repère montre où il atterrira
     numerotation: recalculée automatiquement si autonumber
+    participant: "Ctrl/Cmd + appui sur l'étiquette (boîte) d'un participant, ou double-clic dont le second appui est maintenu, puis glissement horizontal : un repère montre sa future place, il la prend au relâchement (ordre des déclarations réécrit, implicites déclarés au besoin ; messages, notes et blocs inchangés) ; flèches gauche / droite sur un participant sélectionné ; même place, hors du dessin ou Échap : rien ; pas en readonly"
   encadrement:
     commande: sélection de plusieurs éléments → « Encadrer → Si / Sinon, Optionnel, Boucle, Parallèle, Critique, Interruption, Zone »
     condition: éléments continus et de même niveau, sinon la commande est grisée
   texte:
     libelle: le texte court (label) s'édite dans la fenêtre de propriétés et reste dans le Mermaid
+    double_clic: "double-clic sur une étiquette (message, nom d'un participant, note, condition d'une branche de bloc) : champ de saisie posé dessus ; Entrée ou quitter le champ valide, Échap annule ; un participant ne peut pas être vidé, un participant implicite reçoit sa déclaration (ordre des participants gardé) ; pas en readonly"
     description: le Markdown s'édite via le délégué textEditor et va dans l'annexe
   boite_a_outils:
     contenu: participant, acteur, message, réponse, note, blocs
@@ -192,6 +250,7 @@ import_export:
   principe: le Mermaid reste le seul format stocké ; PlantUML et SVG sont des conversions
   fonctions_pures: "les conversions sont aussi exportées par le module, sans élément : fromPlantUml(text), toPlantUml(mermaid), toSvg(mermaid)"
   import_mermaid: "tolérant : les constructions non éditables sont conservées telles quelles (lignes inconnues)"
+  mermaid: "version compatible : Mermaid 11 (vérifiée en test avec 11.17.2) ; un « ; » dans un texte est écrit #59; (Mermaid le refuse brut), les codes numériques #nn; sont décodés dans le modèle ; la configuration participant A@{ … } est lue et conservée ; un texte chargé tel quel est réécrit sans perte, exportMermaid rend toujours un texte valide"
   import_plantuml:
     couvert: "participant / actor / boundary / control / entity / database (→ participant ou actor), messages -> --> ->> -x, alt / else / opt / loop / par / critical / break / group, note left / right / over, autonumber, titre"
     non_couvert: "chaque construction non convertie produit un avertissement (ligne, motif), jamais une perte silencieuse"

@@ -1,10 +1,15 @@
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 
 import {
   CHANGE_EVENT,
+  HISTORY_EVENT,
+  ZOOM_EVENT,
   SELECT_EVENT,
   type ArrowKind,
+  type HistoryDetail,
+  type ZoomMode,
   type Item,
   type Participant,
   type SelectDetail,
@@ -20,7 +25,10 @@ import {
   type ErrorDetail
 } from '../errors.ts';
 import { fromPlantUml } from '../convert/fromPlantUml.ts';
+import { plantUmlOfModel } from '../convert/toPlantUml.ts';
+import { svgOfModel } from '../convert/toSvg.ts';
 import {
+  MERMAID_PARTICIPANT_TYPES,
   SequenceDocument,
   type InsertPlace,
   type RenderModel,
@@ -30,7 +38,11 @@ import {
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
 import {
+  ACTIVATION_W,
+  DEFAULT_PARTICIPANT_GAP,
   layoutDiagram,
+  type LayoutOptions,
+  LINE_H,
   SELF_LOOP_H,
   SELF_LOOP_W,
   TAG_H,
@@ -42,10 +54,23 @@ import {
   livePalette,
   resolvedPalette
 } from '../render/palette.ts';
+import { prepareIcons, type PreparedIcon } from '../render/icons.ts';
 import { renderSvg } from '../render/svg.ts';
 
 /** Délai avant d'appliquer le texte tapé dans la vue source. */
 const APPLY_DELAY_MS = 200;
+
+/** Une frappe dans la vue source à moins de ce délai (ms) de la
+ * précédente prolonge la même action d'historique. */
+const SOURCE_BURST_MS = 1500;
+
+/** Zoom : bornes et paliers (contrat : comportements.zoom). */
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 4;
+const ZOOM_LEVELS = [ 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4 ];
+
+/** Profondeur d'historique par défaut (contrat : undoDepth). */
+const DEFAULT_UNDO_DEPTH = 100;
 
 /** Marge à gauche du dessin où se placent les boutons ▲ ▼ de
  * déplacement d'un bloc de premier niveau (les deux boutons côte à
@@ -55,6 +80,10 @@ const MOVE_GUTTER = 32;
 /** Déplacement minimal (px) pour qu'un glissement devienne un lasso
  * plutôt qu'un clic. */
 const LASSO_THRESHOLD = 5;
+
+/** Délai (ms) entre deux appuis sur la boîte d'un participant pour
+ * former un double-clic (le second, maintenu, déplace le participant). */
+const DOUBLE_PRESS_MS = 400;
 
 /** Tolérance (px) autour d'une ligne de vie pour le destinataire d'un
  * tracé (au moins une demi-boîte de participant). */
@@ -68,13 +97,47 @@ const LIFELINE_GRAB = 8;
  * signe que le tracé d'un message est prêt. */
 const HOLD_MS = 300;
 
+/** Glissement vertical minimal (px écran) le long d'une ligne de vie
+ * pour tracer une barre d'activation plutôt qu'une flèche. */
+const BAR_MIN_DRAG = 20;
+
 /** Identifiant de la ligne fantôme ouverte pendant un tracé. */
 const PHANTOM_ID = '__us-trace__';
+
+/** Déplacement d'un participant en cours (double-clic maintenu). */
+interface PartMoveState {
+  id: string;
+  pointerId: number;
+  x: number;
+  active: boolean;
+}
+
+/** Champ d'édition d'un libellé, en coordonnées de la zone du dessin. */
+interface LabelEditView {
+  key: string;
+  value: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Taille du texte, qui suit le zoom. */
+  fontSize: number;
+}
+
+/** Libellé en cours d'édition : l'élément, et la branche d'un bloc. */
+interface LabelEditState {
+  id: string;
+  kind: Item['kind'];
+  branch: number;
+  view: LabelEditView;
+}
 
 /** Tracé d'un message en cours : participant de départ, point d'appui
  * (écran), seuil franchi ou non. */
 interface TraceState {
   from: string;
+  /** Appui sur la boîte du participant (et non sa ligne de vie). */
+  onBox: boolean;
   pointerId: number;
   x: number;
   y: number;
@@ -87,6 +150,12 @@ interface TraceState {
    * relâchement ne crée rien (un appui long seul n'ajoute pas de
    * message). */
   moved: boolean;
+  /** Le pointeur s'est éloigné de la ligne de vie de départ : revenir
+   * dessus fait un message vers soi-même, pas une barre. */
+  leftLifeline: boolean;
+  /** Glissement vertical le long de la ligne de vie : barre
+   * d'activation (pas de flèche). */
+  barMode: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -96,6 +165,8 @@ interface TraceView {
   x2: number;
   y: number;
   targetX: number | null;
+  /** Mode barre : aperçu de la barre d'activation (pas de flèche). */
+  bar?: { x: number; y1: number; y2: number; width: number };
 }
 
 /** Portée d'un clic (px) : au-delà, le clic est dans le vide. */
@@ -199,6 +270,12 @@ const COMPONENT_CSS = `
 .us-trace-head {
   fill: var(--urban-sequence-accent, #0f5c55);
 }
+.us-trace-bar {
+  fill: var(--urban-sequence-accent, #0f5c55);
+  fill-opacity: 0.25;
+  stroke: var(--urban-sequence-accent, #0f5c55);
+  stroke-width: 1.5;
+}
 .us-trace-target {
   stroke: var(--urban-sequence-accent, #0f5c55);
   stroke-width: 3;
@@ -208,6 +285,30 @@ const COMPONENT_CSS = `
 g[data-item-id="__us-trace__"] {
   opacity: 0;
   pointer-events: none;
+}
+.us-part-move {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--urban-sequence-accent, #0f5c55);
+  opacity: 0.8;
+  pointer-events: none;
+  z-index: 3;
+}
+.us-label-editor {
+  position: absolute;
+  z-index: 6;
+  box-sizing: border-box;
+  font: 13px/1.2 var(--urban-sequence-font-family, system-ui, sans-serif);
+  padding: 2px 6px;
+  border: 1.5px solid var(--urban-sequence-accent, #0f5c55);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  outline: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 .us-lasso {
   position: absolute;
@@ -343,6 +444,46 @@ g[data-item-id="__us-trace__"] {
   background: var(--urban-sequence-surface, #ffffff);
   color: var(--urban-sequence-text, #13232e);
 }
+.us-zoom {
+  display: flex;
+  gap: 2px;
+  order: 99;
+  margin-left: auto;
+}
+.us-zoom button {
+  font: inherit;
+  font-size: 12px;
+  min-width: 26px;
+  padding: 3px 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-zoom button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.us-history {
+  display: flex;
+  gap: 2px;
+}
+.us-history button {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 3px 7px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-history button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .us-toolbox {
   display: flex;
   flex-wrap: wrap;
@@ -376,29 +517,12 @@ g[data-item-id="__us-trace__"] {
   font-size: 12px;
 }
 .us-wrap-bar {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 4;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
-  background: var(--urban-sequence-surface, #ffffff);
-  border: 1px solid var(--urban-sequence-border, #b9c7cc);
-  border-radius: 6px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
-  font-size: 12px;
-}
-/* Dans la barre d'édition : ni flottante ni encadrée, poussée à
- * droite. Sans boîte à outils (toolbox="none"), elle reste flottante
- * pour ne pas décaler le dessin à chaque sélection. */
-.us-editbar .us-wrap-bar {
-  position: static;
   margin-left: auto;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
+  font-size: 12px;
 }
 .us-editbar .us-insert-hint {
   position: static;
@@ -698,6 +822,83 @@ function Toolbox(props: {
   );
 }
 
+/** Commandes de zoom de la barre du composant : − , niveau (clic :
+ * 100 %), +, ajuster à la largeur, tout afficher. */
+function ZoomControls(props: {
+  zoom: number;
+  onZoom: (action: 'in' | 'out' | 'reset' | 'fit-width' | 'fit-all')
+    => void;
+}) {
+  const button = (action: Parameters<typeof props.onZoom>[0], text: string,
+    label: string, disabled = false) => (
+    <button type="button" aria-label={label} title={label}
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onZoom(action);
+      }}>{text}</button>
+  );
+  return (
+    <div className="us-zoom" aria-label="Zoom">
+      {button('out', '−', 'Réduire (Ctrl −)', props.zoom <= ZOOM_MIN + 1e-6)}
+      {button('reset', `${ Math.round(props.zoom * 100) } %`,
+        'Revenir à 100 % (Ctrl 0)')}
+      {button('in', '+', 'Agrandir (Ctrl +)', props.zoom >= ZOOM_MAX - 1e-6)}
+      {button('fit-width', '↔', 'Ajuster à la largeur')}
+      {button('fit-all', '⤢', 'Tout afficher')}
+    </div>
+  );
+}
+
+/** Champ de saisie posé sur une étiquette (double-clic) : Entrée
+ * valide, Échap annule, quitter le champ valide. */
+function LabelEditor(props: {
+  view: LabelEditView;
+  onCommit: (value: string) => void;
+  onCancel: () => void;
+}) {
+  const [ value, setValue ] = React.useState(props.view.value);
+  const done = React.useRef(false);
+  const ref = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => {
+    // sans défilement : le champ reste là où l'on a double-cliqué
+    ref.current?.focus({ preventScroll: true });
+    ref.current?.select();
+  }, []);
+  const finish = (commit: boolean) => {
+    if (done.current) {
+      return;
+    }
+    done.current = true;
+    if (commit) {
+      props.onCommit(value);
+    } else {
+      props.onCancel();
+    }
+  };
+  const { left, top, width, height, fontSize } = props.view;
+  return (
+    <input ref={ref} className="us-label-editor" value={value}
+      aria-label="Libellé"
+      style={{ left, top, width, height, fontSize }}
+      onChange={(event) => setValue(event.target.value)}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onBlur={() => finish(true)}
+      onKeyDown={(event) => {
+        event.stopPropagation(); // ni Échap ni Suppr pour le dessin
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          finish(true);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          finish(false);
+        }
+      }} />
+  );
+}
+
 /** Copie du modèle de rendu avec `row` insérée à `place` (après ou
  * avant un élément, en fin de branche, sinon en fin de diagramme) :
  * la mise en page ouvre alors l'écart de la ligne fantôme. */
@@ -705,12 +906,11 @@ function withPhantomRow(model: RenderModel, place: InsertPlace & {
   after?: string;
 }, row: RenderRow): RenderModel {
   const insert = (rows: RenderRow[]): RenderRow[] | null => {
-    const index = rows.findIndex((entry) => entry.kind !== 'unknown'
-      && (entry.item.id === place.after || entry.item.id === place.before));
+    const idOf = (entry: RenderRow) => ('item' in entry ? entry.item.id : null);
+    const index = rows.findIndex((entry) => idOf(entry) !== null
+      && (idOf(entry) === place.after || idOf(entry) === place.before));
     if (index !== -1) {
-      const at = rows[index].kind !== 'unknown'
-        && (rows[index] as Exclude<RenderRow, { kind: 'unknown' }>)
-          .item.id === place.after ? index + 1 : index;
+      const at = idOf(rows[index]) === place.after ? index + 1 : index;
       return [ ...rows.slice(0, at), row, ...rows.slice(at) ];
     }
     let changed = false;
@@ -761,7 +961,11 @@ function TraceOverlay(props: { view: TraceView }) {
         <line className="us-trace-target" x1={view.targetX}
           x2={view.targetX} y1="0" y2="100%" />
       )}
-      {Math.abs(view.x2 - view.x1) >= 6 && (
+      {view.bar !== undefined && (
+        <rect className="us-trace-bar" x={view.bar.x} y={view.bar.y1}
+          width={view.bar.width} height={view.bar.y2 - view.bar.y1} />
+      )}
+      {view.bar === undefined && Math.abs(view.x2 - view.x1) >= 6 && (
         // pas de flèche de longueur nulle (pointe orpheline) au
         // maintien, avant le glissement
         <line className="us-trace-line" x1={view.x1} y1={view.y}
@@ -1064,6 +1268,19 @@ function View(props: {
   onDiagramPointer: (event: React.PointerEvent<HTMLDivElement>) => void;
   /** Tracé d'un message en cours (flèche provisoire). */
   trace: TraceView | null;
+  history: { canUndo: boolean; canRedo: boolean };
+  onUndo: () => void;
+  onRedo: () => void;
+  /** Abscisse (zone) du repère de déplacement d'un participant. */
+  partMoveX: number | null;
+  zoom: number;
+  onZoom: (action: 'in' | 'out' | 'reset' | 'fit-width' | 'fit-all')
+    => void;
+  /** Édition d'un libellé sur le dessin (double-clic). */
+  labelEdit: LabelEditView | null;
+  onLabelCommit: (value: string) => void;
+  onLabelCancel: () => void;
+  onDiagramDoubleClick: (event: React.MouseEvent<HTMLDivElement>) => void;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
@@ -1125,19 +1342,34 @@ function View(props: {
     return (
       <div className="urban-sequence-diagram-wrap" tabIndex={0}
         onKeyDown={props.onDiagramKeyDown}>
-        {props.toolbox !== null && (
-          // barre d'édition dans le flux : elle ne recouvre jamais
-          // le dessin et ne défile pas avec lui
+        {(
+          // barre du composant dans le flux, toujours présente : zoom
+          // (lecture seule comprise) et, si modifiable (toolbox="none"
+          // compris), édition. Elle ne recouvre jamais le dessin, ne
+          // défile pas avec lui, et son espace est réservé
           <div className="us-editbar">
-            <Toolbox
-              canWrapSelection={props.toolbox.canWrapSelection}
-              autonumberOn={props.toolbox.autonumberOn}
-              onAction={props.onToolbox}
-            />
-            {insertHint}
-            {wrapBar ?? (
-              <WrapBar count={0} canWrap={false} onWrap={props.onWrap} />
+            <ZoomControls zoom={props.zoom} onZoom={props.onZoom} />
+            {props.toolbox !== null && (
+              <div className="us-history" aria-label="Historique">
+                <button type="button" disabled={!props.history.canUndo}
+                  title="Annuler (Ctrl+Z)" aria-label="Annuler"
+                  onClick={props.onUndo}>↶</button>
+                <button type="button" disabled={!props.history.canRedo}
+                  title="Rétablir (Ctrl+Y)" aria-label="Rétablir"
+                  onClick={props.onRedo}>↷</button>
+              </div>
             )}
+            {props.toolbox !== null && (
+              <Toolbox
+                canWrapSelection={props.toolbox.canWrapSelection}
+                autonumberOn={props.toolbox.autonumberOn}
+                onAction={props.onToolbox}
+              />
+            )}
+            {insertHint}
+            {!props.readOnly && (wrapBar ?? (
+              <WrapBar count={0} canWrap={false} onWrap={props.onWrap} />
+            ))}
           </div>
         )}
         {props.sourceError !== null
@@ -1145,6 +1377,7 @@ function View(props: {
         <div className="urban-sequence-scroll">
           <div className="urban-sequence-diagram-zone"
             onClick={props.onDiagramClick}
+            onDoubleClick={props.onDiagramDoubleClick}
             onPointerDown={props.onDiagramPointer}
             onPointerMove={props.onDiagramPointer}
             onPointerUp={props.onDiagramPointer}
@@ -1172,8 +1405,14 @@ function View(props: {
               <div className="us-lasso" style={props.lasso} />
             )}
             {props.trace !== null && <TraceOverlay view={props.trace} />}
-            {props.toolbox === null && wrapBar}
-            {props.toolbox === null && insertHint}
+            {props.partMoveX !== null && (
+              <div className="us-part-move" style={{ left: props.partMoveX }} />
+            )}
+            {props.labelEdit !== null && (
+              <LabelEditor key={props.labelEdit.key} view={props.labelEdit}
+                onCommit={props.onLabelCommit}
+                onCancel={props.onLabelCancel} />
+            )}
             {props.propsWindow !== null && props.windowItem !== null && (
               <PropertyWindow
                 item={props.windowItem}
@@ -1233,7 +1472,9 @@ const measure = createMeasurer();
  * propre composant).
  */
 export class UrbanSequenceElement extends HTMLElement {
-  static readonly observedAttributes = [ 'view', 'readonly', 'toolbox' ];
+  static readonly observedAttributes = [
+    'view', 'readonly', 'toolbox', 'undo-depth', 'participant-gap', 'zoom'
+  ];
 
   #container: HTMLDivElement;
   #root: Root | null = null;
@@ -1271,6 +1512,35 @@ export class UrbanSequenceElement extends HTMLElement {
   #suppressClick = false;
   /** Élément survolé (celui qu'un clic sélectionnerait). */
   #hoverId: string | null = null;
+  /** Historique (contrat : comportements.annulation) : états
+   * complets (Mermaid + annexe) avant chaque modification. */
+  #undoStack: SequenceSource[] = [];
+  #redoStack: SequenceSource[] = [];
+  /** État courant tel qu'enregistré (après la dernière modification). */
+  #snapshot: SequenceSource | null = null;
+  #lastOrigin: 'edit' | 'source' = 'edit';
+  #lastRecordAt = 0;
+  #restoring = false;
+  /** Barre d'activation sélectionnée (rang dans la mise en page). */
+  #selectedBar: number | null = null;
+  /** Libellé en cours d'édition sur le dessin (double-clic). */
+  #labelEdit: LabelEditState | null = null;
+  /** Zoom (contrat : zoom) : échelle d'affichage et mode (ajusté à la
+   * largeur / à tout, tant que l'utilisateur ne choisit pas un niveau). */
+  #scale = 1;
+  /** Icônes de l'hôte (contrat : icons), catalogue brut et assaini. */
+  #iconCatalog: Record<string, string> = {};
+  #icons: Map<string, PreparedIcon> = new Map();
+  #zoomMode: ZoomMode = 'fixed';
+  #resizeObserver: ResizeObserver | null = null;
+  /** Dernier clic simple sur la boîte d'un participant : un second
+   * appui maintenu juste après (double-clic) le déplace. */
+  #lastBoxClick: { id: string; at: number; x: number; y: number } | null
+    = null;
+  #partMove: PartMoveState | null = null;
+  #partMoveX: number | null = null;
+  #partMoveEscape: ((event: KeyboardEvent) => void) | null = null;
+  #historyEmitted = { canUndo: false, canRedo: false };
   /** Tracé d'un message en cours (appui sur un participant). */
   #trace: TraceState | null = null;
   #traceView: TraceView | null = null;
@@ -1289,13 +1559,37 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#container = document.createElement('div');
     this.#container.className = 'urban-sequence-container';
     shadow.appendChild(this.#container);
+    // Ctrl/Cmd + molette (et pincement) : zoom autour du pointeur ; la
+    // molette seule fait défiler (écouteur non passif pour l'empêcher)
+    this.#container.addEventListener('wheel', (event) => {
+      if ((event.ctrlKey || event.metaKey) && this.#doc !== null
+        && (event.target as Element).closest('.urban-sequence-scroll')
+          !== null) {
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 16 : 1;
+        this.#setScale(this.#scale * Math.exp(-event.deltaY * unit * 0.0015),
+          { clientX: event.clientX, clientY: event.clientY });
+      }
+    }, { passive: false });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.#resizeObserver = new ResizeObserver(() => {
+        if (this.#zoomMode !== 'fixed') {
+          this.fit(this.#zoomMode);
+        }
+      });
+    }
   }
 
   connectedCallback(): void {
     if (!this.#root) {
       this.#root = createRoot(this.#container);
     }
+    this.#resizeObserver?.observe(this);
     this.#render();
+  }
+
+  disconnectedCallback(): void {
+    this.#resizeObserver?.unobserve(this);
   }
 
   attributeChangedCallback(
@@ -1305,6 +1599,21 @@ export class UrbanSequenceElement extends HTMLElement {
   ): void {
     if (oldValue === newValue) {
       return;
+    }
+    if (name === 'zoom') {
+      this.#applyZoomAttribute();
+      return;
+    }
+    if (name === 'participant-gap') {
+      this.#refreshDiagram(); // nouvelle mise en page, sélection gardée
+      return;
+    }
+    if (name === 'undo-depth') {
+      const excess = this.#undoStack.length - this.undoDepth;
+      if (excess > 0) {
+        this.#undoStack.splice(0, excess);
+        this.#emitHistory();
+      }
     }
     if (name === 'view' && this.view === 'diagram') {
       // retour au dessin : appliquer tout de suite le texte en cours
@@ -1346,7 +1655,8 @@ export class UrbanSequenceElement extends HTMLElement {
             || this.#doc.isDeclaredParticipant(windowItem.id))}
         textEditor={this.#delegates.textEditor}
         moveControls={this.#moveControls()}
-        moveHint={this.#moveHint}
+        moveHint={this.#moveHint === null
+          ? null : this.#moveHint * this.#scale}
         wrapBar={this.#wrapBar()}
         toolbox={this.#doc !== null && !this.readonly
           && this.toolbox === 'default'
@@ -1378,6 +1688,29 @@ export class UrbanSequenceElement extends HTMLElement {
         }}
         lasso={this.#lassoView}
         trace={this.#traceView}
+        history={{ canUndo: this.canUndo, canRedo: this.canRedo }}
+        partMoveX={this.#partMoveX}
+        zoom={this.#scale}
+        onZoom={(action) => {
+          if (action === 'in') {
+            this.zoomIn();
+          } else if (action === 'out') {
+            this.zoomOut();
+          } else if (action === 'reset') {
+            this.zoomTo(1);
+          } else {
+            this.fit(action);
+          }
+        }}
+        labelEdit={this.#labelEdit === null ? null : this.#labelEdit.view}
+        onLabelCommit={(value) => this.#commitLabel(value)}
+        onLabelCancel={() => {
+          this.#labelEdit = null;
+          this.#render();
+        }}
+        onDiagramDoubleClick={(event) => this.#onDiagramDoubleClick(event)}
+        onUndo={() => this.undo()}
+        onRedo={() => this.redo()}
         onDiagramPointer={(event) => this.#onDiagramPointer(event)}
         onDiagramClick={(event) => this.#onDiagramClick(event)}
         onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
@@ -1408,15 +1741,295 @@ export class UrbanSequenceElement extends HTMLElement {
     }));
   }
 
-  #emitChange(): void {
+  #emitChange(origin: 'edit' | 'source' = 'edit'): void {
     if (this.#doc === null) {
       return;
     }
+    const source = this.#doc.getSource();
+    if (!this.#restoring) {
+      this.#record(source, origin);
+    }
     this.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
-      detail: this.#doc.getSource(),
+      detail: source,
       bubbles: true,
       composed: true
     }));
+  }
+
+  // ---------------------------------------------------- historique
+
+  /** Enregistre une modification : l'état d'avant part dans la pile
+   * « annuler ». Une rafale de frappe dans la vue source compte pour
+   * une seule action. */
+  #record(next: SequenceSource, origin: 'edit' | 'source'): void {
+    const previous = this.#snapshot;
+    if (previous !== null && previous.mermaid === next.mermaid
+      && JSON.stringify(previous.extend) === JSON.stringify(next.extend)) {
+      return; // rien n'a changé
+    }
+    const now = Date.now();
+    const merge = origin === 'source' && this.#lastOrigin === 'source'
+      && now - this.#lastRecordAt < SOURCE_BURST_MS
+      && this.#undoStack.length > 0;
+    if (!merge && previous !== null) {
+      this.#undoStack.push(previous);
+      const excess = this.#undoStack.length - this.undoDepth;
+      if (excess > 0) {
+        this.#undoStack.splice(0, excess);
+      }
+    }
+    this.#redoStack = [];
+    this.#snapshot = next;
+    this.#lastOrigin = origin;
+    this.#lastRecordAt = now;
+    this.#emitHistory();
+  }
+
+  /** Nouveau document (setSource, import) : l'historique repart de
+   * zéro. */
+  #resetHistory(): void {
+    this.#undoStack = [];
+    this.#redoStack = [];
+    this.#snapshot = this.#doc === null ? null : this.#doc.getSource();
+    this.#lastOrigin = 'edit';
+    this.#emitHistory();
+  }
+
+  #emitHistory(): void {
+    const detail: HistoryDetail = {
+      canUndo: this.canUndo,
+      canRedo: this.canRedo
+    };
+    if (detail.canUndo === this.#historyEmitted.canUndo
+      && detail.canRedo === this.#historyEmitted.canRedo) {
+      return;
+    }
+    this.#historyEmitted = detail;
+    this.dispatchEvent(new CustomEvent(HISTORY_EVENT, {
+      detail: { ...detail },
+      bubbles: true,
+      composed: true
+    }));
+    this.#render();
+  }
+
+  /** Remet le diagramme dans un état enregistré, sans l'enregistrer. */
+  #restore(state: SequenceSource): void {
+    const parsed = parseSequence(state.mermaid);
+    if (!parsed.ok) {
+      return; // ne peut pas arriver : l'état a été écrit par le composant
+    }
+    this.#doc = new SequenceDocument(parsed, cloneExtend(state.extend));
+    this.#rawMermaid = state.mermaid;
+    this.#rawExtend = cloneExtend(state.extend);
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#selection = this.#selection
+      .filter((id) => this.#modelIds().has(id));
+    if (this.#propsWindow !== null
+      && !this.#modelIds().has(this.#propsWindow.id)) {
+      this.#propsWindow = null;
+    }
+    this.#snapshot = state;
+    this.#refreshDiagram();
+    this.#restoring = true;
+    try {
+      this.#emitChange();
+    } finally {
+      this.#restoring = false;
+    }
+    this.#emitHistory();
+  }
+
+  /** Annule la dernière modification (contrat : undo). */
+  undo(): void {
+    if (this.readonly) {
+      this.#guardWrite(); // READONLY
+    }
+    this.#flushApply();
+    const previous = this.#undoStack.pop();
+    if (previous === undefined || this.#snapshot === null) {
+      return;
+    }
+    this.#redoStack.push(this.#snapshot);
+    this.#restore(previous);
+  }
+
+  /** Rétablit la dernière modification annulée (contrat : redo). */
+  redo(): void {
+    if (this.readonly) {
+      this.#guardWrite(); // READONLY
+    }
+    const next = this.#redoStack.pop();
+    if (next === undefined || this.#snapshot === null) {
+      return;
+    }
+    this.#undoStack.push(this.#snapshot);
+    this.#restore(next);
+  }
+
+  /** Une annulation est possible (contrat : canUndo). */
+  get canUndo(): boolean {
+    return this.#undoStack.length > 0;
+  }
+
+  /** Un rétablissement est possible (contrat : canRedo). */
+  get canRedo(): boolean {
+    return this.#redoStack.length > 0;
+  }
+
+  // --------------------------------------------------------- zoom
+
+  /** Niveau de zoom courant (contrat : zoom ; 1 = 100 %). L'écriture
+   * accepte un nombre, « fit-width » ou « fit-all » (attribut zoom). */
+  get zoom(): number {
+    return this.#scale;
+  }
+
+  set zoom(value: number | 'fit-width' | 'fit-all') {
+    this.setAttribute('zoom', String(value));
+  }
+
+  /** Palier suivant (contrat : zoomIn). */
+  zoomIn(): void {
+    const next = ZOOM_LEVELS.find((level) => level > this.#scale + 1e-6);
+    this.#setScale(next ?? ZOOM_MAX);
+  }
+
+  /** Palier précédent (contrat : zoomOut). */
+  zoomOut(): void {
+    const previous = [ ...ZOOM_LEVELS ].reverse()
+      .find((level) => level < this.#scale - 1e-6);
+    this.#setScale(previous ?? ZOOM_MIN);
+  }
+
+  /** Niveau donné, borné à 25 %–400 % (contrat : zoomTo). */
+  zoomTo(level: number): void {
+    if (Number.isFinite(level) && level > 0) {
+      this.#setScale(level);
+    }
+  }
+
+  /** Ajuste le dessin à la largeur ou à toute la zone (contrat : fit) ;
+   * le mode tient au redimensionnement tant qu'aucun niveau n'est
+   * choisi. */
+  fit(mode: 'width' | 'all' | 'fit-width' | 'fit-all'): void {
+    const wanted: ZoomMode = mode === 'all' || mode === 'fit-all'
+      ? 'fit-all' : 'fit-width';
+    const layout = this.#lastLayout;
+    const scroller = this.shadowRoot
+      ?.querySelector('.urban-sequence-scroll') as HTMLElement | null;
+    this.#zoomMode = wanted;
+    if (layout === null || scroller === null
+      || scroller.clientWidth === 0) {
+      return; // appliqué au prochain dessin
+    }
+    const byWidth = (scroller.clientWidth - MOVE_GUTTER - 8) / layout.width;
+    const byHeight = (scroller.clientHeight - 8) / layout.height;
+    const scale = wanted === 'fit-all' ? Math.min(byWidth, byHeight) : byWidth;
+    this.#setScale(scale, undefined, wanted);
+  }
+
+  #applyZoomAttribute(): void {
+    const raw = (this.getAttribute('zoom') ?? '').trim();
+    if (raw === 'fit-width' || raw === 'fit-all') {
+      this.fit(raw);
+    } else if (raw !== '' && Number.isFinite(Number(raw))) {
+      this.zoomTo(Number(raw));
+    }
+  }
+
+  /** Change l'échelle ; `anchor` (point écran) reste sous le pointeur,
+   * sinon le centre de la zone visible. */
+  #setScale(value: number,
+    anchor?: { clientX: number; clientY: number },
+    mode: ZoomMode = 'fixed'): void {
+    const scale = Math.round(
+      Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value)) * 1000) / 1000;
+    this.#zoomMode = mode;
+    if (scale === this.#scale) {
+      return;
+    }
+    const scroller = this.shadowRoot
+      ?.querySelector('.urban-sequence-scroll') as HTMLElement | null;
+    const svgBefore = scroller?.querySelector('svg') ?? null;
+    let point: { x: number; y: number; clientX: number; clientY: number }
+      | null = null;
+    if (scroller !== null && svgBefore !== null) {
+      const view = scroller.getBoundingClientRect();
+      const clientX = anchor?.clientX ?? view.left + view.width / 2;
+      const clientY = anchor?.clientY ?? view.top + view.height / 2;
+      const origin = svgBefore.getBoundingClientRect();
+      point = {
+        x: (clientX - origin.left) / this.#scale,
+        y: (clientY - origin.top) / this.#scale,
+        clientX,
+        clientY
+      };
+    }
+    this.#scale = scale;
+    flushSync(() => this.#refreshDiagram(false));
+    const svgAfter = scroller?.querySelector('svg') ?? null;
+    if (scroller !== null && svgAfter !== null && point !== null) {
+      const origin = svgAfter.getBoundingClientRect();
+      scroller.scrollLeft += origin.left + point.x * scale - point.clientX;
+      scroller.scrollTop += origin.top + point.y * scale - point.clientY;
+    }
+    this.dispatchEvent(new CustomEvent(ZOOM_EVENT, {
+      detail: { zoom: scale, mode },
+      bubbles: true,
+      composed: true
+    }));
+  }
+
+  /** Options de mise en page de l'hôte : écart et icônes. */
+  #layoutOptions(): LayoutOptions {
+    return {
+      participantGap: this.participantGap,
+      iconNames: new Set(this.#icons.keys())
+    };
+  }
+
+  /** Catalogue d'icônes de participants fourni par l'hôte (contrat :
+   * icons) : { nom: '<svg …>…</svg>' }. Un participant dont l'annexe
+   * porte « icon: nom » est dessiné avec l'icône ; nom inconnu ou
+   * catalogue absent : dessin par défaut. SVG assaini à l'entrée. */
+  get icons(): Record<string, string> {
+    return { ...this.#iconCatalog };
+  }
+
+  set icons(value: Record<string, string> | null) {
+    this.#iconCatalog = { ...(value ?? {}) };
+    this.#icons = prepareIcons(this.#iconCatalog);
+    this.#refreshDiagram();
+  }
+
+  /** Écart minimal entre deux participants voisins, bord à bord, en
+   * px (contrat : participantGap, attribut participant-gap) ; défaut 42
+   * ; valeur invalide → défaut. Les libellés longs élargissent
+   * toujours l'espace. */
+  get participantGap(): number {
+    const raw = this.getAttribute('participant-gap');
+    const value = raw === null || raw.trim() === '' ? NaN : Number(raw);
+    return Number.isFinite(value) && value >= 0
+      ? value
+      : DEFAULT_PARTICIPANT_GAP;
+  }
+
+  set participantGap(value: number) {
+    this.setAttribute('participant-gap', String(value));
+  }
+
+  /** Nombre d'actions annulables (contrat : undoDepth, attribut
+   * undo-depth) ; 0 = pas d'historique ; invalide → 100. */
+  get undoDepth(): number {
+    const raw = this.getAttribute('undo-depth');
+    const value = raw === null ? NaN : Number(raw);
+    return Number.isInteger(value) && value >= 0 ? value : DEFAULT_UNDO_DEPTH;
+  }
+
+  set undoDepth(value: number) {
+    this.setAttribute('undo-depth', String(value));
   }
 
   /** Avertissements d'un parse réussi + orphelins nouveaux. */
@@ -1452,14 +2065,16 @@ export class UrbanSequenceElement extends HTMLElement {
     }
     if (recompute || this.#lastLayout === null) {
       this.#lastLayout = layoutDiagram(
-        this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+        this.#doc.getRenderModel(), effectiveFontFamily(this), measure,
+        this.#layoutOptions());
     }
     this.#state = this.#lastLayout === null
       ? { kind: 'empty-diagram' }
       : {
         kind: 'diagram',
         svg: renderSvg(this.#lastLayout, livePalette(),
-          new Set(this.#selection))
+          new Set(this.#selection), this.#scale,
+          { icons: this.#icons, selectedActivation: this.#selectedBar })
       };
     this.#render();
   }
@@ -1506,8 +2121,8 @@ export class UrbanSequenceElement extends HTMLElement {
     return {
       // à gauche de l'élément, dans la marge réservée : le dessin est
       // décalé de MOVE_GUTTER dans la zone
-      x: Math.max(2, anchor.x + MOVE_GUTTER - 44),
-      y: Math.max(2, anchor.y - 9),
+      x: Math.max(2, anchor.x * this.#scale + MOVE_GUTTER - 44),
+      y: Math.max(2, anchor.y * this.#scale - 9),
       canUp: this.#doc.planMove(id, -1) !== null,
       canDown: this.#doc.planMove(id, 1) !== null
     };
@@ -1662,6 +2277,7 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#refreshDiagram();
     this.#emitWarnings(parsed);
     this.#emitChange();
+    this.#resetHistory(); // autre document : l'historique repart de zéro
 
     const warnings: Array<{
       message: string; code?: string; line?: number;
@@ -1731,13 +2347,32 @@ export class UrbanSequenceElement extends HTMLElement {
     };
   }
 
+  /** → PlantUML du diagramme courant (contrat : exportPlantUml) ;
+   * correspondances et pertes documentées au README. */
+  exportPlantUml(): string {
+    return plantUmlOfModel(this.#doc?.getRenderModel()
+      ?? { title: null, autonumber: false, participants: [], rows: [] });
+  }
+
   /** → le Mermaid courant (contrat : exportMermaid) ;
    * `withIds: false` retire les commentaires « %% @id ». */
-  exportMermaid(options: { withIds?: boolean } = {}): string {
+  exportMermaid(options: { withIds?: boolean; withTypes?: boolean } = {})
+    : string {
     if (this.#doc === null) {
       return this.#rawMermaid;
     }
-    return this.#doc.exportMermaid(options.withIds ?? true);
+    // withTypes : une icône dont le nom est un type de participant de
+    // Mermaid 11 (database, queue…) s'exporte en @{ "type" : … }
+    const types = new Map<string, string>();
+    if (options.withTypes) {
+      for (const participant of this.#doc.getModel().participants) {
+        const icon = String(participant.extend?.icon ?? '').toLowerCase();
+        if (MERMAID_PARTICIPANT_TYPES.has(icon)) {
+          types.set(participant.id, icon);
+        }
+      }
+    }
+    return this.#doc.exportMermaid(options.withIds ?? true, { types });
   }
 
   /** Active, règle ou retire la numérotation automatique (contrat :
@@ -2106,15 +2741,39 @@ export class UrbanSequenceElement extends HTMLElement {
           + '.us-move-controls') !== null) {
         return;
       }
+      if (target.closest('[data-activation]') !== null) {
+        return; // une barre se sélectionne au clic
+      }
       // un appui sur la boîte ou la ligne de vie d'un participant
       // démarre un tracé de message ; depuis le vide, un lasso — les
       // deux gestes ne se confondent jamais
       const hit = this.#participantGrab(zone, target, event.clientX,
         event.clientY);
+      const onBox = hit !== null
+        && target.closest('g[data-item-id]') !== null;
+      const last = this.#lastBoxClick;
+      const withModifier = event.ctrlKey || event.metaKey;
+      const secondPress = last !== null && last.id === hit
+        && Date.now() - last.at < DOUBLE_PRESS_MS
+        && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 8;
+      if (hit !== null && onBox && !this.readonly
+        && (withModifier || secondPress)) {
+        // Ctrl/Cmd + appui sur l'étiquette, ou second appui d'un
+        // double-clic, maintenu et glissé : déplace le participant.
+        // Relâché sans glisser : Ctrl/Cmd + clic garde son sens
+        // (ajout à la sélection), le double-clic édite le nom
+        this.#lastBoxClick = null;
+        this.#partMove = {
+          id: hit, pointerId: event.pointerId, x: event.clientX,
+          active: false
+        };
+        return;
+      }
       if (hit !== null) {
         if (!this.readonly) {
           const trace: TraceState = {
             from: hit,
+            onBox,
             pointerId: event.pointerId,
             x: event.clientX,
             y: event.clientY,
@@ -2122,6 +2781,8 @@ export class UrbanSequenceElement extends HTMLElement {
             lastY: event.clientY,
             active: false,
             moved: false,
+            leftLifeline: false,
+            barMode: false,
             timer: null
           };
           // maintien sans bouger : l'écart s'ouvre pour montrer que le
@@ -2146,6 +2807,12 @@ export class UrbanSequenceElement extends HTMLElement {
         pointerId: event.pointerId,
         additive: event.shiftKey || event.ctrlKey || event.metaKey
       };
+      return;
+    }
+    if (this.#partMove !== null
+      && event.pointerId === this.#partMove.pointerId
+      && event.type !== 'pointerleave') {
+      this.#onPartMovePointer(event, zone);
       return;
     }
     if (this.#trace !== null && event.pointerId === this.#trace.pointerId
@@ -2219,10 +2886,10 @@ export class UrbanSequenceElement extends HTMLElement {
     if (event.type === 'pointerup' && svg !== null) {
       const origin = svg.getBoundingClientRect();
       const hits = this.#lassoHits({
-        x1: client.x1 - origin.left,
-        y1: client.y1 - origin.top,
-        x2: client.x2 - origin.left,
-        y2: client.y2 - origin.top
+        x1: (client.x1 - origin.left) / this.#scale,
+        y1: (client.y1 - origin.top) / this.#scale,
+        x2: (client.x2 - origin.left) / this.#scale,
+        y2: (client.y2 - origin.top) / this.#scale
       });
       const ids = start.additive
         ? this.#inDocumentOrder([ ...this.#selection, ...hits ])
@@ -2256,8 +2923,8 @@ export class UrbanSequenceElement extends HTMLElement {
       return null;
     }
     const origin = svg.getBoundingClientRect();
-    const px = clientX - origin.left;
-    const py = clientY - origin.top;
+    const px = (clientX - origin.left) / this.#scale;
+    const py = (clientY - origin.top) / this.#scale;
     if (py < layout.lifelineTop || py > layout.footerY) {
       return null;
     }
@@ -2271,6 +2938,243 @@ export class UrbanSequenceElement extends HTMLElement {
       }
     }
     return best;
+  }
+
+  /** Double-clic sur une étiquette : champ de saisie posé dessus
+   * (message, nom d'un participant, note, condition d'une branche de
+   * bloc). Ligne de vie ou vide : rien. */
+  #onDiagramDoubleClick(event: React.MouseEvent<HTMLDivElement>): void {
+    const zone = event.currentTarget;
+    const group = (event.target as Element).closest('g[data-item-id]');
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (this.readonly || this.#doc === null || group === null
+      || layout === null || svg === null) {
+      return;
+    }
+    const id = group.getAttribute('data-item-id') as string;
+    const model = this.#doc.getModel();
+    const item = [ ...model.participants, ...model.items ]
+      .find((entry) => entry.id === id);
+    if (item === undefined) {
+      return;
+    }
+    const origin = svg.getBoundingClientRect();
+    const box = zone.getBoundingClientRect();
+    const dx = origin.left - box.left;
+    const dy = origin.top - box.top;
+    const py = (event.clientY - origin.top) / this.#scale;
+    let rect: { x: number; y: number; w: number; h: number } | null = null;
+    let value: string;
+    let branch = 0;
+    if (item.kind === 'message') {
+      const shape = layout.messages.find((entry) => entry.id === id);
+      if (shape !== undefined) {
+        const w = Math.max(160,
+          Math.abs(shape.toX - shape.fromX) - 16);
+        rect = {
+          x: shape.self ? shape.labelX : shape.labelX - w / 2,
+          y: shape.labelTop - 2,
+          w,
+          h: Math.max(1, shape.lines.length) * LINE_H + 6
+        };
+      }
+      value = item.label;
+    } else if (item.kind === 'participant') {
+      const column = layout.columns.find((entry) => entry.id === id);
+      if (column !== undefined) {
+        const height = layout.lifelineTop - layout.headerY;
+        const base = py > layout.footerY ? layout.footerY : layout.headerY;
+        const w = Math.max(column.boxW, 120);
+        rect = {
+          x: column.cx - w / 2,
+          y: base + height - column.boxH,
+          w,
+          h: column.boxH
+        };
+      }
+      value = item.label;
+    } else if (item.kind === 'note') {
+      const shape = layout.notes.find((entry) => entry.id === id);
+      if (shape !== undefined) {
+        rect = { x: shape.x, y: shape.y, w: Math.max(shape.w, 120),
+          h: shape.h };
+      }
+      value = item.text;
+    } else {
+      const shape = layout.blocks.find((entry) => entry.id === id);
+      if (shape !== undefined) {
+        shape.separators.forEach((separator, index) => {
+          if (py >= separator.y - 3) {
+            branch = index + 1;
+          }
+        });
+        const y = branch === 0 ? shape.y : shape.separators[branch - 1].y;
+        rect = { x: shape.x + 4, y, w: Math.min(Math.max(shape.w - 8, 140),
+          320), h: TAG_H + 4 };
+      }
+      value = item.branches[branch]?.label ?? '';
+    }
+    if (rect === null) {
+      return;
+    }
+    event.preventDefault();
+    this.#propsWindow = null; // le champ remplace la petite fenêtre
+    this.#labelEdit = {
+      id,
+      kind: item.kind,
+      branch,
+      view: {
+        key: `${ id }:${ branch }:${ Date.now() }`,
+        value,
+        left: rect.x * this.#scale + dx,
+        top: rect.y * this.#scale + dy,
+        width: rect.w * this.#scale,
+        height: rect.h * this.#scale,
+        fontSize: 13 * this.#scale
+      }
+    };
+    this.#render();
+  }
+
+  /** Valide le libellé saisi : inchangé, rien ; participant vide,
+   * refusé ; sinon une seule modification (un participant implicite
+   * reçoit sa déclaration). */
+  #commitLabel(value: string): void {
+    const edit = this.#labelEdit;
+    this.#labelEdit = null;
+    if (edit === null || this.#doc === null || this.readonly
+      || value === edit.view.value) {
+      this.#render();
+      return;
+    }
+    if (edit.kind === 'participant') {
+      if (value.trim() === '') {
+        this.#render(); // un participant garde un nom
+        return;
+      }
+      this.#doc.declareParticipant(edit.id);
+      this.update(edit.id, { label: value.trim() });
+    } else if (edit.kind === 'message') {
+      this.update(edit.id, { label: value });
+    } else if (edit.kind === 'note') {
+      this.update(edit.id, { text: value });
+    } else if (edit.branch === 0) {
+      this.update(edit.id, { label: value });
+    } else {
+      const branches: Array<{ label: string } | null> = [];
+      branches[edit.branch] = { label: value };
+      this.update(edit.id, { branches });
+    }
+    (this.shadowRoot?.querySelector('.urban-sequence-diagram-wrap') as
+      HTMLElement | null)?.focus();
+  }
+
+  /** Déplacement d'un participant (Ctrl/Cmd + appui sur son
+   * étiquette, ou double-clic maintenu, puis glissement horizontal) :
+   * un repère vertical montre sa future place ; au relâchement, il la
+   * prend. Échap ou même place : rien. */
+  #onPartMovePointer(event: React.PointerEvent<HTMLDivElement>,
+    zone: HTMLElement): void {
+    const move = this.#partMove as PartMoveState;
+    if (event.type === 'pointermove') {
+      if (!move.active && Math.abs(event.clientX - move.x) < LASSO_THRESHOLD) {
+        return;
+      }
+      if (!move.active) {
+        move.active = true;
+        try {
+          zone.setPointerCapture(move.pointerId);
+        } catch {
+          // pointeur synthétique : sans capture
+        }
+        this.#clearHover(zone);
+        zone.style.cursor = 'grabbing';
+        this.#partMoveEscape = (key: KeyboardEvent) => {
+          if (key.key === 'Escape') {
+            key.preventDefault();
+            this.#endPartMove(zone);
+            this.#suppressClick = true;
+            this.#render();
+          }
+        };
+        window.addEventListener('keydown', this.#partMoveEscape, true);
+      }
+      const target = this.#participantDrop(zone, move.id, event.clientX,
+        event.clientY);
+      this.#partMoveX = target?.x ?? null;
+      if (this.#lassoFrame === 0) {
+        this.#lassoFrame = requestAnimationFrame(() => {
+          this.#lassoFrame = 0;
+          this.#render();
+        });
+      }
+      return;
+    }
+    // pointerup / pointercancel
+    const { active, id } = move;
+    const target = this.#participantDrop(zone, id, event.clientX,
+      event.clientY);
+    this.#endPartMove(zone);
+    if (!active) {
+      return; // double-clic relâché : l'édition du nom suit
+    }
+    this.#suppressClick = true;
+    setTimeout(() => {
+      this.#suppressClick = false;
+    }, 0);
+    if (event.type === 'pointerup' && target !== null && this.#doc !== null
+      && !this.readonly && this.#doc.moveParticipant(id, target.index)) {
+      this.#afterStructuralChange();
+      this.#anchor = id;
+      this.#applySelection([ id ], { emit: true });
+      return;
+    }
+    this.#render();
+  }
+
+  #endPartMove(zone: HTMLElement): void {
+    this.#partMove = null;
+    this.#partMoveX = null;
+    zone.style.cursor = '';
+    if (this.#partMoveEscape !== null) {
+      window.removeEventListener('keydown', this.#partMoveEscape, true);
+      this.#partMoveEscape = null;
+    }
+  }
+
+  /** Future place d'un participant glissé jusqu'au point écran
+   * (`clientX`, `clientY`) : son rang parmi les autres, et l'abscisse
+   * (zone) du repère entre deux colonnes ; hors du dessin, aucune. */
+  #participantDrop(zone: HTMLElement, id: string, clientX: number,
+    clientY: number): { index: number; x: number } | null {
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (layout === null || svg === null) {
+      return null;
+    }
+    const origin = svg.getBoundingClientRect();
+    if (clientX < origin.left || clientX > origin.right
+      || clientY < origin.top || clientY > origin.bottom) {
+      return null; // hors du dessin : pas de place
+    }
+    const dx = origin.left - zone.getBoundingClientRect().left;
+    const px = (clientX - origin.left) / this.#scale;
+    const others = layout.columns.filter((column) => column.id !== id);
+    const index = others.filter((column) => column.cx < px).length;
+    const before = others[index - 1];
+    const after = others[index];
+    let x: number;
+    if (before === undefined && after === undefined) {
+      return null;
+    } else if (before === undefined) {
+      x = after.cx - after.boxW / 2 - 10;
+    } else if (after === undefined) {
+      x = before.cx + before.boxW / 2 + 10;
+    } else {
+      x = (before.cx + before.boxW / 2 + after.cx - after.boxW / 2) / 2;
+    }
+    return { index, x: x * this.#scale + dx };
   }
 
   #isParticipant(id: string): boolean {
@@ -2301,6 +3205,7 @@ export class UrbanSequenceElement extends HTMLElement {
       if (!trace.active) {
         this.#activateTrace(zone);
       }
+      this.#updateBarMode(zone);
       this.#updateTrace(zone);
       return;
     }
@@ -2310,6 +3215,11 @@ export class UrbanSequenceElement extends HTMLElement {
     const place = this.#tracePlace;
     this.#endTrace();
     if (!active) {
+      if (trace.onBox && event.type === 'pointerup') {
+        this.#lastBoxClick = {
+          id: from, at: Date.now(), x: event.clientX, y: event.clientY
+        };
+      }
       return; // simple clic sur le participant : géré par onClick
     }
     this.#suppressClick = true;
@@ -2318,10 +3228,23 @@ export class UrbanSequenceElement extends HTMLElement {
     }, 0);
     zone.style.cursor = '';
     const svg = zone.querySelector('svg');
-    if (event.type === 'pointerup' && moved && svg !== null
-      && layout !== null && this.#doc !== null && !this.readonly) {
+    if (event.type === 'pointerup' && trace.barMode && svg !== null
+      && this.#doc !== null && !this.readonly) {
+      const anchors = this.#barAnchors(zone, trace.y, event.clientY);
+      if (anchors !== null) {
+        this.#doc.addActivation(from, anchors.start, anchors.end);
+        this.#afterStructuralChange();
+        return;
+      }
+    }
+    if (event.type === 'pointerup' && moved && !trace.barMode
+      && svg !== null && layout !== null && this.#doc !== null
+      && !this.readonly) {
       const origin = svg.getBoundingClientRect();
-      const target = this.#columnAt(event.clientX - origin.left, layout);
+      const found = this.#columnAt((event.clientX - origin.left) / this.#scale, layout);
+      // sur la ligne de départ sans l'avoir quittée : ni barre ni flèche
+      const target = found !== null && found.id === from
+        && !trace.leftLifeline ? null : found;
       if (target !== null) {
         const id = this.#doc.insertMessage({
           from,
@@ -2329,7 +3252,7 @@ export class UrbanSequenceElement extends HTMLElement {
           label: 'message',
           arrow: 'solid-arrow',
           // la place affichée par l'écart au moment du relâchement
-          ...(place ?? this.#dropPlace(event.clientY - origin.top))
+          ...(place ?? this.#dropPlace((event.clientY - origin.top) / this.#scale))
         });
         this.#afterStructuralChange();
         const box = zone.getBoundingClientRect();
@@ -2385,11 +3308,15 @@ export class UrbanSequenceElement extends HTMLElement {
     if (svg === null || base === null || this.#doc === null) {
       return;
     }
+    if (trace.barMode) {
+      this.#updateBarPreview(zone);
+      return;
+    }
     let origin = svg.getBoundingClientRect();
     // ordonnée ramenée au dessin SANS écart : dans l'écart, la place
     // ne bouge pas ; en dessous, on retire la hauteur de l'écart — la
     // place ne dépend pas de l'écart qu'elle ouvre (pas d'oscillation)
-    let py = trace.lastY - origin.top;
+    let py = (trace.lastY - origin.top) / this.#scale;
     const shownPhantom = this.#traceLayout?.messages
       .find((shape) => shape.id === PHANTOM_ID);
     if (this.#traceLayout !== null && shownPhantom !== undefined) {
@@ -2409,12 +3336,13 @@ export class UrbanSequenceElement extends HTMLElement {
       this.#traceLayout = layoutDiagram(
         withPhantomRow(this.#doc.getRenderModel(), place,
           this.#phantomRow(trace.from)),
-        effectiveFontFamily(this), measure);
+        effectiveFontFamily(this), measure,
+        this.#layoutOptions());
       if (this.#traceLayout !== null) {
         this.#state = {
           kind: 'diagram',
           svg: renderSvg(this.#traceLayout, livePalette(),
-            new Set(this.#selection))
+            new Set(this.#selection), this.#scale, { icons: this.#icons })
         };
       }
     }
@@ -2423,17 +3351,17 @@ export class UrbanSequenceElement extends HTMLElement {
     const box = zone.getBoundingClientRect();
     const dx = origin.left - box.left;
     const from = layout.columns.find((column) => column.id === trace.from);
-    const target = this.#columnAt(trace.lastX - origin.left, layout);
+    const target = this.#columnAt((trace.lastX - origin.left) / this.#scale, layout);
     // la flèche provisoire suit le curseur, en face de lui ; l'écart
     // montre la place où le message atterrira
     const y = trace.lastY - box.top;
     this.#traceView = {
-      x1: (from?.cx ?? 0) + dx,
+      x1: (from?.cx ?? 0) * this.#scale + dx,
       x2: target !== null && target.id !== trace.from
-        ? target.cx + dx
+        ? target.cx * this.#scale + dx
         : trace.lastX - box.left,
       y,
-      targetX: target === null ? null : target.cx + dx
+      targetX: target === null ? null : target.cx * this.#scale + dx
     };
     if (this.#lassoFrame === 0) {
       this.#lassoFrame = requestAnimationFrame(() => {
@@ -2459,8 +3387,110 @@ export class UrbanSequenceElement extends HTMLElement {
         label: '\u00a0',
         number: null,
         extend: {}
-      }
+      },
+      activation: ''
     };
+  }
+
+  /** Mode barre : glissement surtout vertical, sans quitter la ligne
+   * de vie de départ. Le quitter une fois fait repasser en flèche. */
+  #updateBarMode(zone: HTMLElement): void {
+    const trace = this.#trace as TraceState;
+    const svg = zone.querySelector('svg');
+    const layout = this.#lastLayout;
+    const column = layout?.columns.find((entry) => entry.id === trace.from);
+    if (svg === null || column === undefined) {
+      return;
+    }
+    const origin = svg.getBoundingClientRect();
+    const px = (trace.lastX - origin.left) / this.#scale;
+    if (Math.abs(px - column.cx) > Math.max(column.boxW / 2, TRACE_REACH)) {
+      trace.leftLifeline = true;
+    }
+    const wasBar = trace.barMode;
+    trace.barMode = !trace.leftLifeline
+      && Math.abs(trace.lastY - trace.y) >= BAR_MIN_DRAG;
+    if (trace.barMode && !wasBar && this.#traceLayout !== null) {
+      // la barre ne prend pas de place : refermer l'écart de la flèche
+      this.#traceLayout = null;
+      this.#tracePlaceKey = null;
+      this.#tracePlace = null;
+      this.#refreshDiagram(false);
+    }
+  }
+
+  /** Messages d'ancrage d'une barre tirée de `fromY` à `toY` (écran) :
+   * le message le plus proche de chaque bout ; le même deux fois, la
+   * barre va jusqu'au suivant. */
+  #barAnchors(zone: HTMLElement, fromY: number, toY: number)
+    : { start: string; end: string; y1: number; y2: number } | null {
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (layout === null || svg === null) {
+      return null;
+    }
+    const messages = layout.messages
+      .filter((message) => message.id !== PHANTOM_ID)
+      .sort((left, right) => left.y - right.y);
+    if (messages.length === 0) {
+      return null;
+    }
+    const origin = svg.getBoundingClientRect();
+    const nearest = (clientY: number) => {
+      const py = (clientY - origin.top) / this.#scale;
+      return messages.reduce((best, message) =>
+        (Math.abs(message.y - py) < Math.abs(best.y - py) ? message : best));
+    };
+    let first = nearest(Math.min(fromY, toY));
+    let last = nearest(Math.max(fromY, toY));
+    if (first === last) {
+      const next = messages[messages.indexOf(first) + 1];
+      if (next !== undefined) {
+        last = next;
+      } else {
+        const previous = messages[messages.indexOf(first) - 1];
+        if (previous !== undefined) {
+          first = previous;
+        }
+      }
+    }
+    return { start: first.id, end: last.id, y1: first.y, y2: last.y };
+  }
+
+  /** Aperçu de la barre en cours de tracé, calée sur les messages. */
+  #updateBarPreview(zone: HTMLElement): void {
+    const trace = this.#trace as TraceState;
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    const column = layout?.columns.find((entry) => entry.id === trace.from);
+    const anchors = this.#barAnchors(zone, trace.y, trace.lastY);
+    if (svg === null || column === undefined || anchors === null) {
+      this.#traceView = null;
+    } else {
+      const origin = svg.getBoundingClientRect();
+      const box = zone.getBoundingClientRect();
+      const dx = origin.left - box.left;
+      const dy = origin.top - box.top;
+      this.#traceView = {
+        x1: 0,
+        x2: 0,
+        y: 0,
+        targetX: column.cx * this.#scale + dx,
+        bar: {
+          x: (column.cx - ACTIVATION_W / 2) * this.#scale + dx,
+          y1: anchors.y1 * this.#scale + dy,
+          y2: Math.max(anchors.y2 * this.#scale + dy,
+            anchors.y1 * this.#scale + dy + 8),
+          width: ACTIVATION_W * this.#scale
+        }
+      };
+    }
+    if (this.#lassoFrame === 0) {
+      this.#lassoFrame = requestAnimationFrame(() => {
+        this.#lassoFrame = 0;
+        this.#render();
+      });
+    }
   }
 
   #endTrace(): void {
@@ -2668,8 +3698,8 @@ export class UrbanSequenceElement extends HTMLElement {
       return null;
     }
     const origin = svg.getBoundingClientRect();
-    const px = clientX - origin.left;
-    const py = clientY - origin.top;
+    const px = (clientX - origin.left) / this.#scale;
+    const py = (clientY - origin.top) / this.#scale;
     const toRect = (x1: number, y1: number, x2: number, y2: number) =>
       Math.hypot(Math.max(x1 - px, 0, px - x2), Math.max(y1 - py, 0, py - y2));
     let best: string | null = null;
@@ -2750,7 +3780,8 @@ export class UrbanSequenceElement extends HTMLElement {
             { participantsOnly: true }))
         : this.#itemAt(zone, target, clientX, clientY);
     }
-    zone.style.cursor = id === null ? '' : 'pointer';
+    zone.style.cursor = id === null
+      && target.closest('[data-activation]') === null ? '' : 'pointer';
     if (id === this.#hoverId) {
       return;
     }
@@ -2791,6 +3822,16 @@ export class UrbanSequenceElement extends HTMLElement {
     if (target.closest('.urban-sequence-props') !== null) {
       return; // clic dans la fenêtre de propriétés
     }
+    const bar = target.closest('[data-activation]');
+    if (bar !== null && this.#pendingInsert === null) {
+      // barre d'activation : sélectionnée dans le dessin (Suppr la
+      // retire) ; pour l'hôte, aucun élément n'est sélectionné
+      this.#selectedBar = Number(bar.getAttribute('data-activation'));
+      this.#anchor = null;
+      this.#applySelection([], { emit: true });
+      return;
+    }
+    this.#selectedBar = null;
     if (this.#pendingInsert !== null) {
       const participant = this.#participantFromTarget(target)
         ?? this.#nearestAt(event.currentTarget, event.clientX,
@@ -2854,6 +3895,38 @@ export class UrbanSequenceElement extends HTMLElement {
   }
 
   #onDiagramKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey
+      && [ '+', '=', '-', '0' ].includes(event.key)
+      && (event.target as Element).closest('input, textarea, select')
+        === null) {
+      event.preventDefault(); // pas le zoom de la page
+      if (event.key === '0') {
+        this.zoomTo(1);
+      } else if (event.key === '-') {
+        this.zoomOut();
+      } else {
+        this.zoomIn();
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey
+      && (key === 'z' || key === 'y')) {
+      // un champ de saisie garde son annulation native
+      if ((event.target as Element).closest(
+        'input, textarea, select, [contenteditable]') !== null) {
+        return;
+      }
+      event.preventDefault();
+      if (!this.readonly) {
+        if (key === 'y' || event.shiftKey) {
+          this.redo();
+        } else {
+          this.undo();
+        }
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       if (this.#pendingInsert !== null) {
@@ -2863,6 +3936,20 @@ export class UrbanSequenceElement extends HTMLElement {
       }
       this.#anchor = null;
       this.#applySelection([], { emit: true });
+      return;
+    }
+    if (this.#selectedBar !== null && (event.key === 'Delete'
+      || event.key === 'Backspace' || event.key === 'Escape')) {
+      event.preventDefault();
+      const bar = this.#lastLayout?.activations[this.#selectedBar];
+      this.#selectedBar = null;
+      if (event.key !== 'Escape' && bar !== undefined && !this.readonly
+        && this.#doc !== null) {
+        this.#doc.removeActivation(bar.start, bar.end);
+        this.#afterStructuralChange();
+      } else {
+        this.#refreshDiagram(false);
+      }
       return;
     }
     if (event.key === 'Delete' && this.#selection.length > 0
@@ -2880,6 +3967,20 @@ export class UrbanSequenceElement extends HTMLElement {
         return;
       }
       this.remove([ ...this.#selection ]);
+      return;
+    }
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+      && this.#selection.length === 1 && !this.readonly
+      && this.#doc !== null && this.#isParticipant(this.#selection[0])) {
+      const id = this.#selection[0];
+      const order = this.#doc.getModel().participants.map((p) => p.id);
+      const index = order.indexOf(id)
+        + (event.key === 'ArrowLeft' ? -1 : 1);
+      event.preventDefault();
+      if (index >= 0 && index < order.length
+        && this.#doc.moveParticipant(id, index)) {
+        this.#afterStructuralChange();
+      }
       return;
     }
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown')
@@ -2954,7 +4055,7 @@ export class UrbanSequenceElement extends HTMLElement {
       .filter((id) => this.#modelIds().has(id));
     this.#refreshDiagram();
     this.#emitWarnings(parsed);
-    this.#emitChange();
+    this.#emitChange('source');
   }
 
   // ------------------------------------------------------ contrat
@@ -3040,6 +4141,7 @@ export class UrbanSequenceElement extends HTMLElement {
         line: parsed.error.line
       };
       this.#render();
+      this.#resetHistory();
       this.#emitError({
         code: parsed.error.code,
         message: parsed.error.message,
@@ -3049,7 +4151,23 @@ export class UrbanSequenceElement extends HTMLElement {
     }
 
     this.#doc = new SequenceDocument(parsed, extend);
+    this.#selectedBar = null;
     this.#refreshDiagram();
+    this.#resetHistory(); // document (ré)ouvert : historique vide
+    // relu typé : TypeScript croit #lastLayout encore nul (remis à
+    // null plus haut), alors que #refreshDiagram vient de le calculer
+    const laidOut = this.#lastLayout as Layout | null;
+    for (const orphan of laidOut?.unmatchedDeactivations ?? []) {
+      this.#emitError({
+        code: 'UNMATCHED_DEACTIVATE',
+        message: `« deactivate ${ orphan.participant } » sans activation `
+          + 'ouverte : ligne gardée telle quelle'
+      });
+    }
+    if (this.#zoomMode !== 'fixed') {
+      const mode = this.#zoomMode;
+      requestAnimationFrame(() => this.fit(mode)); // après la mise en page
+    }
     this.#emitWarnings(parsed);
   }
 
@@ -3109,21 +4227,17 @@ export class UrbanSequenceElement extends HTMLElement {
   /** → SVG courant, autonome (styles et thème intégrés), pour une
    * vignette (contrat : getDiagramSvg). */
   getDiagramSvg(): Promise<string> {
-    if (this.#doc === null) {
-      return Promise.resolve(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
-        + 'height="40"><text x="10" y="25">(aucun diagramme)</text>'
-        + '</svg>');
-    }
-    const layout = layoutDiagram(
-      this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
-    if (layout === null) {
-      return Promise.resolve(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="200" '
-        + 'height="40"><text x="10" y="25">(diagramme vide)</text>'
-        + '</svg>');
-    }
-    return Promise.resolve(renderSvg(layout, resolvedPalette(this)));
+    return this.exportSvg();
+  }
+
+  /** SVG autonome du diagramme courant (contrat : exportSvg) : thème
+   * actif, styles intégrés, sans sélection ni repères d'édition,
+   * toujours à 100 % quel que soit le zoom. */
+  exportSvg(): Promise<string> {
+    const model = this.#doc?.getRenderModel()
+      ?? { title: null, autonumber: false, participants: [], rows: [] };
+    return Promise.resolve(svgOfModel(model, resolvedPalette(this),
+      this.participantGap, this.#icons));
   }
 
   /**

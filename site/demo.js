@@ -82,6 +82,25 @@ const BLOCK_TYPES = [
   [ 'rect', 'Zone' ]
 ];
 
+/** Icônes d'exemple fournies par la page HÔTE (contrat : icons) — le
+ * composant n'en livre aucune. `currentColor` : elles suivent le thème. */
+const DEMO_ICONS = {
+  serveur: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.6"><rect x="3" y="3" width="18" height="7" rx="1.5"/>'
+    + '<rect x="3" y="14" width="18" height="7" rx="1.5"/>'
+    + '<circle cx="7" cy="6.5" r="1" fill="currentColor"/>'
+    + '<circle cx="7" cy="17.5" r="1" fill="currentColor"/></svg>',
+  base: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.6"><ellipse cx="12" cy="5" rx="8" ry="3"/>'
+    + '<path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/>'
+    + '<path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.6"><path d="M4 7h16M4 12h16M4 17h16"/>'
+    + '<path d="M18 4l3 3-3 3"/></svg>'
+};
+const ICON_CHOICES = [ [ '', '(aucune)' ],
+  ...Object.keys(DEMO_ICONS).map((name) => [ name, name ]) ];
+
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -153,6 +172,30 @@ function createPropertyGrid(root) {
     };
     const fixed = (label, value) =>
       row(label, el('code', { className: 'grille-fixe' }, value));
+    // lien vers un objet de l'hôte (clé d'annexe `link`) : c'est ainsi
+    // que la grille d'Ossie relie un message ou un participant à la carto
+    const linkFields = () => {
+      const refInput = el('input', { type: 'text', disabled: readOnly,
+        placeholder: 'ex. flux/FLX-COMMANDE' });
+      const labelInput = el('input', { type: 'text', disabled: readOnly });
+      const read = (it) => it.extend?.link ?? {};
+      refInput.value = read(item).ref ?? '';
+      labelInput.value = read(item).label ?? '';
+      const commitLink = () => {
+        const ref = refInput.value.trim();
+        const label = labelInput.value.trim();
+        commit({ extend: { link: ref === ''
+          ? null : (label === '' ? { ref } : { ref, label }) } });
+      };
+      refInput.addEventListener('change', commitLink);
+      labelInput.addEventListener('change', commitLink);
+      row('Lien (réf.)', refInput);
+      row('Lien (libellé)', labelInput);
+      fields.push({ control: refInput,
+        sync: (it) => { refInput.value = read(it).ref ?? ''; } });
+      fields.push({ control: labelInput,
+        sync: (it) => { labelInput.value = read(it).label ?? ''; } });
+    };
     const participantOptions = participants.map((participant) =>
       [ participant.id, participant.label + ' (' + participant.id + ')' ]);
 
@@ -161,6 +204,10 @@ function createPropertyGrid(root) {
       text('Libellé', (it) => it.label, (label) => ({ label }));
       choice('Type', PARTICIPANT_TYPES,
         (it) => it.type, (type) => ({ type }));
+      // icône : clé de l'annexe, jamais le Mermaid
+      choice('Icône', ICON_CHOICES, (it) => it.extend?.icon ?? '',
+        (icon) => ({ extend: { icon: icon === '' ? null : icon } }));
+      linkFields();
     } else if (item.kind === 'message') {
       if (item.number !== null) {
         fixed('N° (auto)', String(item.number));
@@ -171,6 +218,7 @@ function createPropertyGrid(root) {
         (it) => it.to, (to) => ({ to }));
       choice('Flèche', ARROWS, (it) => it.arrow, (arrow) => ({ arrow }));
       text('Libellé', (it) => it.label, (label) => ({ label }));
+      linkFields();
     } else if (item.kind === 'note') {
       choice('Position', NOTE_POSITIONS,
         (it) => it.position, (position) => ({ position }));
@@ -368,6 +416,7 @@ export async function wire(mod, { fixturesBase }) {
   void mod;
 
   const editor = document.getElementById('editeur');
+  editor.icons = DEMO_ICONS;
   const mermaidPanel = document.getElementById('source-mermaid');
   const annexePanel = document.getElementById('source-annexe');
   const modelePanel = document.getElementById('modele');
@@ -474,11 +523,23 @@ export async function wire(mod, { fixturesBase }) {
       extendToYaml(editor.getSource().extend), 'text/yaml');
   });
 
+  // Export SVG autonome (contrat : exportSvg), thème actif compris.
+  document.getElementById('dl-svg').addEventListener('click', async () => {
+    download(currentName + '.svg', await editor.exportSvg(),
+      'image/svg+xml');
+  });
+
+  // Export PlantUML (contrat : exportPlantUml).
+  document.getElementById('dl-puml').addEventListener('click', () => {
+    download(currentName + '.puml', editor.exportPlantUml(), 'text/plain');
+  });
+
   // Import / export Mermaid (contrat : importMermaid, exportMermaid)
   document.getElementById('export-sans-ids')
     .addEventListener('click', () => {
       download(currentName + '-sans-ids.mmd',
-        editor.exportMermaid({ withIds: false }), 'text/plain');
+        editor.exportMermaid({ withIds: false, withTypes: true }),
+        'text/plain');
     });
   const importPanel = document.getElementById('panneau-import');
   const importWarnings =
@@ -528,6 +589,10 @@ export async function wire(mod, { fixturesBase }) {
     if (!action) {
       return;
     }
+    if (action === 'undo' || action === 'redo') {
+      editor[action]();
+      return;
+    }
     const participants = editor.getModel().participants;
     try {
       if (action === 'participant') {
@@ -555,6 +620,42 @@ export async function wire(mod, { fixturesBase }) {
     } catch (error) {
       messages.textContent = String(error);
     }
+  });
+
+  // Zoom (contrat : zoom, urban-sequence-zoom) : la démo retient le
+  // dernier choix dans le navigateur ; le composant ne mémorise rien.
+  const ZOOM_KEY = 'urban-sequence-demo:zoom';
+  try {
+    const saved = localStorage.getItem(ZOOM_KEY);
+    if (saved) {
+      editor.setAttribute('zoom', saved);
+    }
+  } catch {
+    // stockage indisponible : zoom par défaut
+  }
+  editor.addEventListener('urban-sequence-zoom', (event) => {
+    try {
+      localStorage.setItem(ZOOM_KEY, event.detail.mode === 'fixed'
+        ? String(event.detail.zoom) : event.detail.mode);
+    } catch {
+      // stockage indisponible : sans mémoire
+    }
+  });
+
+  // Espace entre participants (contrat : participantGap).
+  const gapInput = document.getElementById('espace-participants');
+  gapInput.addEventListener('input', () => {
+    editor.participantGap = Number(gapInput.value);
+    refresh();
+  });
+
+  // Historique (contrat : undo / redo, urban-sequence-history) : la
+  // boîte de l'hôte grise ses boutons selon canUndo / canRedo.
+  editor.addEventListener('urban-sequence-history', (event) => {
+    hostToolbar.querySelector('[data-hote="undo"]').disabled =
+      !event.detail.canUndo;
+    hostToolbar.querySelector('[data-hote="redo"]').disabled =
+      !event.detail.canRedo;
   });
 
   // Délégué textEditor factice : un éditeur différent de la zone de

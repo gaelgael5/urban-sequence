@@ -56,6 +56,21 @@ jobs:
           python -m pip install --quiet build
           python -m build --wheel python/
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Check the PlantUML exports with the real PlantUML
+        # chaque fixture exportée (toPlantUml) doit être acceptée par
+        # PlantUML ; version épinglée, empreinte vérifiée
+        run: |
+          curl -sSL -o /tmp/plantuml.jar \
+            https://github.com/plantuml/plantuml/releases/download/v1.2024.7/plantuml-1.2024.7.jar
+          echo "e34c12bbe9944f1f338ca3d88c9b116b86300cc8e90b35c4086b825b5ae96d24  /tmp/plantuml.jar" | sha256sum -c -
+          node --experimental-strip-types scripts/export-plantuml-fixtures.mjs /tmp/puml
+          java -jar /tmp/plantuml.jar -checkonly -failfast2 /tmp/puml/*.puml
+
       - name: Dump the TypeScript models for the parity test
         run: node --experimental-strip-types scripts/dump-ts-models.mjs /tmp/ts-models
 

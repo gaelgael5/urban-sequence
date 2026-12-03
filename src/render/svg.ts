@@ -9,8 +9,10 @@
  * dessin »).
  */
 
+import type { PreparedIcon } from './icons.ts';
 import type { ArrowKind } from '../contract/types.ts';
 import {
+  ACTIVATION_W,
   FONT_SIZE,
   LINE_H,
   type Layout,
@@ -59,6 +61,17 @@ function arrowStyle(arrow: ArrowKind): {
     return { dashed, marker: 'cross' };
   }
   return { dashed, marker: null };
+}
+
+/** Marqueur de lien vers un objet de l'hôte (annexe : link) : pastille
+ * avec deux maillons, info-bulle = libellé du lien. */
+function linkMark(text: string, cx: number, cy: number): string {
+  return `<g class="us-link"><title>${ esc(text) }</title>`
+    + `<circle class="us-link-bg" cx="${ cx }" cy="${ cy }" r="6.5"/>`
+    + `<g class="us-link-glyph" transform="rotate(-35 ${ cx } ${ cy })">`
+    + `<rect x="${ cx - 4.5 }" y="${ cy - 2 }" width="5" height="4" rx="2"/>`
+    + `<rect x="${ cx - 0.5 }" y="${ cy - 2 }" width="5" height="4" rx="2"/>`
+    + '</g></g>';
 }
 
 function messageSvg(message: MessageShape, attrs: string): string {
@@ -112,6 +125,13 @@ function messageSvg(message: MessageShape, attrs: string): string {
       + `${ message.number }</text>`);
   }
 
+  if (message.linkHint !== undefined) {
+    parts.push(message.self
+      ? linkMark(message.linkHint, message.fromX + SELF_LOOP_W + 8,
+        message.y + SELF_LOOP_H / 2)
+      : linkMark(message.linkHint,
+        Math.max(message.fromX, message.toX) - 14, message.y - 9));
+  }
   return `<g ${ attrs }>${ parts.join('') }</g>`;
 }
 
@@ -130,11 +150,46 @@ function actorSvg(cx: number, topY: number): string {
     + `</g>`;
 }
 
+/** Mise en page sans indices de description (export autonome). */
+function withoutHints(layout: Layout): Layout {
+  const strip = <T extends { descriptionHint?: string; linkHint?: string }>(
+    shape: T): T => {
+    const copy = { ...shape };
+    delete copy.descriptionHint;
+    delete copy.linkHint; // le lien est une information de l'hôte
+    return copy;
+  };
+  return {
+    ...layout,
+    columns: layout.columns.map(strip),
+    messages: layout.messages.map(strip),
+    notes: layout.notes.map(strip),
+    blocks: layout.blocks.map(strip)
+  };
+}
+
+/** Taille (px) d'une icône de participant, au-dessus de sa boîte. */
+const ICON_SIZE = 26;
+
 export function renderSvg(
   layout: Layout,
   palette: Palette,
-  selected: ReadonlySet<string> = new Set()
+  selected: ReadonlySet<string> = new Set(),
+  /** Échelle d'affichage (zoom) : taille du SVG, pas ses coordonnées
+   * (viewBox inchangée) — 1 pour un export. */
+  scale = 1,
+  /** Export autonome : sans repères d'édition (pastilles de
+   * description) ; icônes de l'hôte, déjà assainies. */
+  options: {
+    exportMode?: boolean;
+    icons?: ReadonlyMap<string, PreparedIcon>;
+    /** Rang (dans layout.activations) de la barre sélectionnée. */
+    selectedActivation?: number | null;
+  } = {}
 ): string {
+  if (options.exportMode) {
+    layout = withoutHints(layout);
+  }
   const out: string[] = [];
   const groupAttrs = (id: string) =>
     `data-item-id="${ esc(id) }"`
@@ -151,8 +206,8 @@ export function renderSvg(
     - layout.columns[0].boxH;
 
   out.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${ layout.width }" `
-    + `height="${ layout.height }" `
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${ layout.width * scale }" `
+    + `height="${ layout.height * scale }" `
     + `viewBox="0 0 ${ layout.width } ${ layout.height }" `
     + `font-family="${ esc(palette.fontFamily) }" `
     + `font-size="${ FONT_SIZE }">`);
@@ -177,6 +232,13 @@ export function renderSvg(
     + `.us-title{font-weight:600;font-size:${ FONT_SIZE + 2 }px;`
     + `fill:${ palette.text };}`
     + `.us-lifeline{stroke:${ palette.border };stroke-dasharray:4 4;}`
+    + `.us-link-bg{fill:${ palette.surface };stroke:${ palette.accent };`
+    + 'stroke-width:1;}'
+    + `.us-link-glyph rect{fill:none;stroke:${ palette.accent };`
+    + 'stroke-width:1.2;}'
+    + `.us-activation{fill:${ palette.surface };stroke:${ palette.text };`
+    + 'stroke-width:1;}'
+    + `.us-activation-selected{stroke:${ palette.accent };stroke-width:2;}`
     + `.us-part-box{fill:${ palette.surface };stroke:${ palette.border };}`
     + `.us-part-text{font-weight:600;fill:${ palette.text };}`
     + `.us-actor-figure line,.us-actor-figure circle{`
@@ -212,6 +274,8 @@ export function renderSvg(
     + 'stroke-width:1.8;}'
     + `.us-desc-dot{fill:${ palette.accent };stroke:${ palette.surface };`
     + 'stroke-width:1;}'
+    + `g.us-selected .us-part-icon,g.us-hover .us-part-icon{`
+    + `color:${ palette.accent } !important;}`
     + `g.us-selected .us-actor-figure line,`
     + `g.us-selected .us-actor-figure circle{`
     + `stroke:${ palette.accent };stroke-width:2;}`
@@ -280,6 +344,16 @@ export function renderSvg(
       `<g ${ groupAttrs(block.id) }>${ parts.join('') }</g>`);
   }
 
+  // barres d'activation (sur les lignes de vie, sous notes et messages)
+  layout.activations.forEach((bar, index) => {
+    const selected = options.selectedActivation === index
+      ? ' us-activation-selected' : '';
+    out.push(`<rect class="us-activation${ selected }" `
+      + `data-activation="${ index }" data-participant-bar="${ esc(bar.participant) }" `
+      + `x="${ bar.x }" y="${ bar.y1 }" width="${ ACTIVATION_W }" `
+      + `height="${ bar.y2 - bar.y1 }"/>`);
+  });
+
   // notes
   for (const note of layout.notes) {
     out.push(
@@ -315,8 +389,19 @@ export function renderSvg(
   for (const column of layout.columns) {
     for (const baseY of [ layout.headerY, layout.footerY ]) {
       const parts: string[] = [];
+      const icon = column.icon === undefined
+        ? undefined : options.icons?.get(column.icon);
+      if (icon !== undefined) {
+        // icône de l'hôte à la place du bonhomme, couleur du thème
+        parts.push(`<svg class="us-part-icon" x="${ column.cx - ICON_SIZE / 2 }" `
+          + `y="${ baseY + 2 }" width="${ ICON_SIZE }" height="${ ICON_SIZE }" `
+          + `viewBox="${ icon.viewBox }" overflow="visible" `
+          + `style="color:${ palette.text }">${ icon.body }</svg>`);
+      }
       if (column.type === 'actor') {
-        parts.push(actorSvg(column.cx, baseY));
+        if (icon === undefined) {
+          parts.push(actorSvg(column.cx, baseY));
+        }
         parts.push(textLines(column.lines, column.cx,
           baseY + actorExtra + 2, 'middle', 'us-part-text'));
       } else {
@@ -328,6 +413,10 @@ export function renderSvg(
         if (baseY === layout.headerY) {
           parts.push(descDot(column.descriptionHint,
             column.cx + column.boxW / 2 - 1, baseY + actorExtra + 1));
+          if (column.linkHint !== undefined) {
+            parts.push(linkMark(column.linkHint,
+              column.cx - column.boxW / 2 + 1, baseY + actorExtra + 1));
+          }
         }
         parts.push(textLines(column.lines, column.cx,
           baseY + actorExtra

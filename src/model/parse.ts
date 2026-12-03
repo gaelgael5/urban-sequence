@@ -14,6 +14,7 @@
  * première modification (document.ts).
  */
 
+import { decodeEntities } from './text.ts';
 import { generateId, ID_COMMENT_RE, type IdKind } from './ids.ts';
 
 export type ArrowToken =
@@ -51,6 +52,9 @@ export interface ParticipantNode {
   indent: string;
   keyword: 'participant' | 'actor';
   alias: string;
+  /** Configuration Mermaid 11 après l'alias (`@{ "type" : … }`),
+   * conservée telle quelle. */
+  config?: string;
   label: string;
   hasAs: boolean;
   dirty: boolean;
@@ -143,8 +147,10 @@ const COMMENT_RE = /^\s*%%/;
 const END_RE = /^\s*end\s*$/;
 const BOX_RE = /^\s*box(\s|$)/i;
 const AUTONUMBER_RE = /^(\s*)autonumber(?:\s+(\d+)(?:\s+(\d+))?)?\s*$/;
+// configuration Mermaid 11 facultative après l'alias :
+// participant A@{ "type" : "database" } as Nom
 const PARTICIPANT_RE =
-  /^(\s*)(participant|actor)\s+(.+?)(?:\s+as\s+(.+?))?\s*$/;
+  /^(\s*)(participant|actor)\s+(.+?)(@\{[^}]*\})?(?:\s+as\s+(.+?))?\s*$/;
 // [^\r]* : en JS « . » ne matche pas \r — un fichier CRLF doit
 // classer ses messages et notes comme un fichier LF (libellé sans \r)
 const NOTE_RE =
@@ -320,7 +326,7 @@ export function parseSequence(text: string): ParseResult {
         keyword,
         headerRaw: raw,
         indent: m[1],
-        label: m[3] ?? '',
+        label: decodeEntities(m[3] ?? ''),
         dirty: false,
         children: []
       };
@@ -336,7 +342,7 @@ export function parseSequence(text: string): ParseResult {
         keyword: m[2] as BlockKeyword,
         headerRaw: raw,
         indent: m[1],
-        label: m[3] ?? '',
+        label: decodeEntities(m[3] ?? ''),
         dirty: false,
         children: []
       };
@@ -383,8 +389,9 @@ export function parseSequence(text: string): ParseResult {
         indent: m[1],
         keyword: m[2] as 'participant' | 'actor',
         alias: m[3],
-        label: m[4] ?? m[3],
-        hasAs: m[4] !== undefined,
+        ...(m[4] === undefined ? {} : { config: m[4] }),
+        label: m[5] === undefined ? m[3] : decodeEntities(m[5]),
+        hasAs: m[5] !== undefined,
         dirty: false
       });
       continue;
@@ -404,7 +411,7 @@ export function parseSequence(text: string): ParseResult {
         idTag: takeIdTag(ID_KIND.note, lineNo, raw),
         position,
         participants: m[4].split(',').map((p) => p.trim()),
-        text: m[5],
+        text: decodeEntities(m[5]),
         dirty: false
       });
       continue;
@@ -424,7 +431,7 @@ export function parseSequence(text: string): ParseResult {
         arrow: m[4] as ArrowToken,
         activation: m[5],
         to: m[6],
-        label: m[7],
+        label: decodeEntities(m[7]),
         dirty: false
       });
       continue;

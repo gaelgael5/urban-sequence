@@ -1,6 +1,7 @@
 version: 1
 items:
   A:
+    icon: serveur
     description: |
       API **commandes** — point d'entrée unique du domaine.
   m-7f3a:

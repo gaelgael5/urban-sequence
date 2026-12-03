@@ -12,6 +12,7 @@
 import type { Message } from '../contract/types.ts';
 import type {
   RenderModel,
+  ActivationEnd,
   RenderRow,
   RenderRowBlock
 } from '../model/document.ts';
@@ -24,7 +25,6 @@ import {
 export const FONT_SIZE = 13;
 export const LINE_H = 17;
 const MARGIN = 16;
-const COL_GAP = 42;
 const BOX_PAD_X = 12;
 const MSG_MAX_W = 280;
 const NOTE_MAX_W = 220;
@@ -39,7 +39,11 @@ const NUMBER_R = 9;
 export interface ColumnLayout {
   id: string;
   descriptionHint?: string;
+  /** Texte du marqueur de lien (annexe : link). */
+  linkHint?: string;
   type: 'participant' | 'actor';
+  /** Nom de l'icône de l'hôte dessinée au-dessus (annexe : icon). */
+  icon?: string;
   lines: string[];
   cx: number;
   boxW: number;
@@ -50,6 +54,8 @@ export interface MessageShape {
   kind: 'message';
   id: string;
   descriptionHint?: string;
+  /** Texte du marqueur de lien (annexe : link). */
+  linkHint?: string;
   lines: string[];
   number: number | null;
   fromX: number;
@@ -92,6 +98,23 @@ export interface UnknownShape {
   y: number;
 }
 
+/** Barre d'activation sur la ligne de vie d'un participant. */
+export interface ActivationShape {
+  participant: string;
+  /** Bord gauche de la barre (largeur ACTIVATION_W). */
+  x: number;
+  y1: number;
+  y2: number;
+  /** Rang d'imbrication sur ce participant (0 = la plus extérieure). */
+  depth: number;
+  start: ActivationEnd;
+  /** null : jamais fermée (prolongée jusqu'en bas). */
+  end: ActivationEnd | null;
+}
+
+/** Largeur (px) d'une barre d'activation. */
+export const ACTIVATION_W = 10;
+
 export interface Layout {
   width: number;
   height: number;
@@ -105,6 +128,9 @@ export interface Layout {
   messages: MessageShape[];
   notes: NoteShape[];
   unknowns: UnknownShape[];
+  activations: ActivationShape[];
+  /** Lignes `deactivate` sans activation ouverte (avertissement). */
+  unmatchedDeactivations: Array<{ participant: string }>;
 }
 
 interface Fonts {
@@ -114,6 +140,19 @@ interface Fonts {
 
 /** Début de la description d'un item (annexe), en texte brut, pour
  * le repère au survol. */
+/** Texte du marqueur de lien (clé d'annexe `link`) : son libellé, sinon
+ * sa référence ; rien si le lien est absent ou mal formé. */
+function linkOf(item: { extend: Record<string, unknown> }): string | undefined {
+  const link = item.extend['link'] as { ref?: unknown; label?: unknown }
+    | null | undefined;
+  if (link === null || typeof link !== 'object'
+    || typeof link.ref !== 'string' || link.ref.trim() === '') {
+    return undefined;
+  }
+  return typeof link.label === 'string' && link.label.trim() !== ''
+    ? link.label.trim() : link.ref.trim();
+}
+
 function hintOf(item: { extend: Record<string, unknown> }):
 string | undefined {
   const description = item.extend['description'];
@@ -127,11 +166,25 @@ string | undefined {
   return plain.length > 90 ? plain.slice(0, 89) + '…' : plain;
 }
 
+/** Écart minimal par défaut (px) entre deux boîtes de participants
+ * voisines (contrat : participantGap). */
+export const DEFAULT_PARTICIPANT_GAP = 42;
+
+export interface LayoutOptions {
+  /** Écart minimal entre deux boîtes voisines (bord à bord), px. */
+  participantGap?: number;
+  /** Noms des icônes disponibles (catalogue de l'hôte) : un
+   * participant dont l'annexe cite l'une d'elles la reçoit. */
+  iconNames?: ReadonlySet<string>;
+}
+
 export function layoutDiagram(
   model: RenderModel,
   fontFamily: string,
-  measure: Measure
+  measure: Measure,
+  options: LayoutOptions = {}
 ): Layout | null {
+  const columnGap = options.participantGap ?? DEFAULT_PARTICIPANT_GAP;
   if (model.participants.length === 0) {
     return null;
   }
@@ -147,10 +200,14 @@ export function layoutDiagram(
     const boxW = Math.max(
       participant.type === 'actor' ? 48 : 68,
       maxLineWidth(lines, fonts.bold, measure) + 2 * BOX_PAD_X);
+    const icon = participant.extend?.icon;
     return {
       id: participant.id,
       descriptionHint: hintOf(participant),
+      linkHint: linkOf(participant),
       type: participant.type,
+      ...(typeof icon === 'string' && options.iconNames?.has(icon)
+        ? { icon } : {}),
       lines,
       cx: 0,
       boxW,
@@ -159,7 +216,8 @@ export function layoutDiagram(
   });
   const boxH = Math.max(
     ...columns.map((column) => column.lines.length)) * LINE_H + 12;
-  const actorExtra = columns.some((column) => column.type === 'actor')
+  const actorExtra = columns.some((column) => column.type === 'actor'
+    || column.icon !== undefined)
     ? 30
     : 0;
   for (const column of columns) {
@@ -282,7 +340,7 @@ export function layoutDiagram(
   for (let i = 0; i < count; i++) {
     xs.push(i === 0
       ? sidePad + halfL[0]
-      : xs[i - 1] + halfR[i - 1] + COL_GAP + halfL[i]);
+      : xs[i - 1] + halfR[i - 1] + columnGap + halfL[i]);
   }
   spanNeeds.sort((left, right) => (left.b - left.a) - (right.b - right.a));
   for (const { a, b, need } of spanNeeds) {
@@ -312,6 +370,52 @@ export function layoutDiagram(
 
   let y = lifelineTop + 18;
 
+  // barres d'activation : piles ouvertes par participant, à la hauteur
+  // du dernier message (les lignes activate / deactivate ne prennent
+  // pas de place, comme dans Mermaid)
+  const activations: ActivationShape[] = [];
+  const unmatchedDeactivations: Array<{ participant: string }> = [];
+  const open = new Map<string, Array<{ y1: number; start: ActivationEnd }>>();
+  let lastY = lifelineTop + 8;
+  const activate = (participant: string, start: ActivationEnd) => {
+    const stack = open.get(participant) ?? [];
+    stack.push({ y1: lastY, start });
+    open.set(participant, stack);
+  };
+  const close = (participant: string, end: ActivationEnd | null,
+    y2: number): boolean => {
+    const stack = open.get(participant);
+    const top = stack?.pop();
+    if (top === undefined || stack === undefined) {
+      return false;
+    }
+    const depth = stack.length;
+    activations.push({
+      participant,
+      x: xs[index.get(participant) ?? 0] - ACTIVATION_W / 2 + depth * 5,
+      y1: top.y1,
+      y2: Math.max(y2, top.y1 + 8),
+      depth,
+      start: top.start,
+      end
+    });
+    return true;
+  };
+
+  /** Après un message : sa hauteur devient celle des activations ;
+   * `-` ferme la barre de l'émetteur, `+` ouvre celle de la cible. */
+  const onMessage = (row: { item: Message; activation: string },
+    arrowY: number) => {
+    lastY = arrowY;
+    if (row.activation.includes('-')) {
+      close(row.item.from,
+        { kind: 'message', id: row.item.id, sign: '-' }, arrowY);
+    }
+    if (row.activation.includes('+')) {
+      activate(row.item.to, { kind: 'message', id: row.item.id, sign: '+' });
+    }
+  };
+
   const layoutRows = (rows: RenderRow[], depth: number) => {
     for (const row of rows) {
       if (row.kind === 'message') {
@@ -326,6 +430,7 @@ export function layoutDiagram(
             kind: 'message',
             id: row.item.id,
             descriptionHint: hintOf(row.item),
+            linkHint: linkOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],
@@ -338,11 +443,13 @@ export function layoutDiagram(
             self: true
           });
           y = arrowY + SELF_LOOP_H + ROW_GAP;
+          onMessage(row, arrowY);
         } else {
           messages.push({
             kind: 'message',
             id: row.item.id,
             descriptionHint: hintOf(row.item),
+            linkHint: linkOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],
@@ -354,6 +461,7 @@ export function layoutDiagram(
             self: false
           });
           y = arrowY + ROW_GAP;
+          onMessage(row, arrowY);
         }
       } else if (row.kind === 'note') {
         const lines = noteLines.get(row.item.id) ?? [ row.item.text ];
@@ -422,6 +530,13 @@ export function layoutDiagram(
           separators
         });
         y += ROW_GAP;
+      } else if (row.kind === 'activation') {
+        if (row.action === 'activate') {
+          activate(row.participant, { kind: 'line', ref: row.ref });
+        } else if (!close(row.participant, { kind: 'line', ref: row.ref },
+          lastY)) {
+          unmatchedDeactivations.push({ participant: row.participant });
+        }
       } else {
         unknowns.push({ kind: 'unknown', text: row.text, x: 6, y });
         y += 16;
@@ -431,6 +546,11 @@ export function layoutDiagram(
   layoutRows(model.rows, 0);
 
   const lifelineBottom = Math.max(y + 4, lifelineTop + 30);
+  for (const [ participant, stack ] of open) {
+    while (stack.length > 0) {
+      close(participant, null, lifelineBottom);
+    }
+  }
   const footerY = lifelineBottom;
   const height = footerY + boxH + actorExtra + MARGIN;
   const width = Math.max(maxX + sidePad, 220);
@@ -454,6 +574,8 @@ export function layoutDiagram(
     blocks,
     messages,
     notes,
-    unknowns
+    unknowns,
+    activations,
+    unmatchedDeactivations
   };
 }

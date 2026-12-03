@@ -11,6 +11,7 @@
  * est rendu tel quel.
  */
 
+import { encodeText } from './text.ts';
 import type {
   ArrowKind,
   Autonumber,
@@ -38,6 +39,7 @@ import type {
   ParticipantNode,
   ParseSuccess
 } from './parse.ts';
+import { parseSequence } from './parse.ts';
 
 const ARROW_KIND: Record<ArrowToken, ArrowKind> = {
   '->': 'solid',
@@ -68,7 +70,21 @@ export interface OrphanWarning {
  * contrat — le titre et les lignes inconnues, à dessiner comme
  * repères discrets. */
 
-export interface RenderRowMessage { kind: 'message'; item: Message; }
+export interface RenderRowMessage {
+  kind: 'message';
+  item: Message;
+  /** Raccourci d'activation après la flèche (`+` active la cible, `-`
+   * désactive l'émetteur), tel qu'écrit. */
+  activation: string;
+}
+/** Ligne `activate X` / `deactivate X` (barres d'activation). */
+export interface RenderRowActivation {
+  kind: 'activation';
+  action: 'activate' | 'deactivate';
+  participant: string;
+  /** Ligne du texte (identité interne, pour la retirer). */
+  ref: object;
+}
 export interface RenderRowNote { kind: 'note'; item: Note; }
 export interface RenderRowBlock {
   kind: 'block';
@@ -82,6 +98,7 @@ export interface RenderRowBlock {
 export interface RenderRowUnknown { kind: 'unknown'; text: string; }
 export type RenderRow =
   | RenderRowMessage
+  | RenderRowActivation
   | RenderRowNote
   | RenderRowBlock
   | RenderRowUnknown;
@@ -95,6 +112,21 @@ export interface RenderModel {
 
 /** Champs modifiables par update(id, patch) — contrat : « modifie un
  * item (champs du modèle et/ou extend) ». */
+/** Ligne d'activation explicite. */
+const ACTIVATION_RE = /^(activate|deactivate)\s+(\S+)$/;
+
+/** Ce qui ouvre ou ferme une barre d'activation : une ligne
+ * `activate` / `deactivate`, ou le raccourci `+` / `-` d'un message. */
+export type ActivationEnd =
+  | { kind: 'line'; ref: object }
+  | { kind: 'message'; id: string; sign: '+' | '-' };
+
+/** Types de participants de Mermaid 11 (`participant A@{ "type" : … }`),
+ * cible de l'export avec types (exportMermaid({ withTypes })). */
+export const MERMAID_PARTICIPANT_TYPES: ReadonlySet<string> = new Set([
+  'boundary', 'control', 'entity', 'database', 'collections', 'queue'
+]);
+
 /** Position d'insertion hors contrat (geste de tracé d'un message) :
  * avant un élément, ou à la fin d'une branche de bloc (branche vide). */
 export interface InsertPlace {
@@ -217,14 +249,66 @@ export class SequenceDocument {
   /** Le Mermaid courant, avec ou sans les commentaires « %% @id »
    * (contrat : exportMermaid — withIds=false pour coller le
    * diagramme dans un outil tiers). */
-  exportMermaid(withIds = true): string {
-    const text = this.write();
+  /** Mermaid à exporter, lisible par Mermaid 11 (version annoncée) :
+   * un libellé contenant « ; » est réécrit (`#59;`) ; `types` (alias →
+   * type Mermaid 11) écrit `@{ "type" : … }` sur ces participants
+   * (déclarés au besoin). Le document courant n'est pas modifié. */
+  exportMermaid(withIds = true,
+    options: { types?: ReadonlyMap<string, string> } = {}): string {
+    let text = this.write();
+    const parsed = parseSequence(text);
+    if (parsed.ok) {
+      const copy = new SequenceDocument(parsed, this.getExtend());
+      if (copy.#prepareForMermaid(options.types ?? new Map())) {
+        text = copy.write();
+      }
+    }
     if (withIds) {
       return text;
     }
     return text.split('\n')
       .filter((line) => !ID_COMMENT_RE.test(line))
       .join('\n');
+  }
+
+  /** Marque à réécrire ce que Mermaid 11 refuserait (« ; » dans un
+   * texte) et pose les types de participants ; rend true si quelque
+   * chose change. */
+  #prepareForMermaid(types: ReadonlyMap<string, string>): boolean {
+    let changed = false;
+    this.#walk(this.#nodes, (node) => {
+      if ((node.kind === 'message' || node.kind === 'participant')
+        && node.label.includes(';')) {
+        node.dirty = true;
+        changed = true;
+      } else if (node.kind === 'note' && node.text.includes(';')) {
+        node.dirty = true;
+        changed = true;
+      } else if (node.kind === 'block') {
+        for (const branch of node.branches) {
+          if (branch.label.includes(';')) {
+            branch.dirty = true;
+            changed = true;
+          }
+        }
+      }
+    });
+    for (const [ id, type ] of types) {
+      if (!this.getModel().participants.some((p) => p.id === id)) {
+        continue;
+      }
+      this.declareParticipant(id);
+      const node = this.#index.get(id);
+      if (node !== undefined && node.kind === 'participant') {
+        node.config = `@{ "type" : "${ type }" }`;
+        node.dirty = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#modified = true;
+    }
+    return changed;
   }
 
   #emitIdTag(idTag: IdTag, indent: string, out: string[]): void {
@@ -250,17 +334,19 @@ export class SequenceDocument {
           break;
         case 'participant':
           out.push(node.dirty
-            ? `${ node.indent }${ node.keyword } ${ node.alias } as `
-              + node.label
+            ? `${ node.indent }${ node.keyword } ${ node.alias }`
+              + `${ node.config ?? '' }`
+              + (node.label === node.alias && node.config !== undefined
+                ? '' : ` as ${ encodeText(node.label) }`)
             : node.raw);
           break;
         case 'message':
           this.#emitIdTag(node.idTag, node.indent, out);
           out.push(node.full === true
             ? `${ node.indent }${ node.from }${ node.arrow }`
-              + `${ node.activation }${ node.to }: ${ node.label }`
+              + `${ node.activation }${ node.to }: ${ encodeText(node.label) }`
             : node.dirty
-              ? `${ node.leftRaw }: ${ node.label }`
+              ? `${ node.leftRaw }: ${ encodeText(node.label) }`
               : node.raw);
           break;
         case 'note': {
@@ -270,9 +356,9 @@ export class SequenceDocument {
             : `${ node.position } of`;
           out.push(node.full === true
             ? `${ node.indent }Note ${ position } `
-              + `${ node.participants.join(',') }: ${ node.text }`
+              + `${ node.participants.join(',') }: ${ encodeText(node.text) }`
             : node.dirty
-              ? `${ node.leftRaw }: ${ node.text }`
+              ? `${ node.leftRaw }: ${ encodeText(node.text) }`
               : node.raw);
           break;
         }
@@ -281,7 +367,7 @@ export class SequenceDocument {
           for (const branch of node.branches) {
             out.push(branch.dirty
               ? `${ branch.indent }${ branch.keyword }`
-                + (branch.label === '' ? '' : ` ${ branch.label }`)
+                + (branch.label === '' ? '' : ` ${ encodeText(branch.label) }`)
               : branch.headerRaw);
             this.#emitNodes(branch.children, out);
           }
@@ -429,6 +515,16 @@ export class SequenceDocument {
               title = titleMatch[1];
               break;
             }
+            const activation = trimmed.match(ACTIVATION_RE);
+            if (activation !== null) {
+              rows.push({
+                kind: 'activation',
+                action: activation[1] as 'activate' | 'deactivate',
+                participant: activation[2],
+                ref: node
+              });
+              break;
+            }
             rows.push({ kind: 'unknown', text: trimmed });
             break;
           }
@@ -438,7 +534,8 @@ export class SequenceDocument {
           case 'message':
             rows.push({
               kind: 'message',
-              item: itemById.get(node.idTag.id) as Message
+              item: itemById.get(node.idTag.id) as Message,
+              activation: node.activation
             });
             break;
           case 'note':
@@ -952,7 +1049,7 @@ export class SequenceDocument {
       branches: [ {
         keyword: type as BlockNode['type'],
         headerRaw: `${ indent }${ type }`
-          + (label === '' ? '' : ` ${ label }`),
+          + (label === '' ? '' : ` ${ encodeText(label) }`),
         indent,
         label,
         dirty: false,
@@ -998,7 +1095,7 @@ export class SequenceDocument {
     node.branches.push({
       keyword,
       headerRaw: `${ indent }${ keyword }`
-        + (label === '' ? '' : ` ${ label }`),
+        + (label === '' ? '' : ` ${ encodeText(label) }`),
       indent,
       label,
       dirty: false,
@@ -1065,7 +1162,7 @@ export class SequenceDocument {
     const node: ParticipantNode = {
       kind: 'participant',
       raw: `${ indent }${ keyword } ${ alias }`
-        + (label === alias ? '' : ` as ${ label }`),
+        + (label === alias ? '' : ` as ${ encodeText(label) }`),
       indent,
       keyword,
       alias,
@@ -1073,8 +1170,13 @@ export class SequenceDocument {
       hasAs: label !== alias,
       dirty: false
     };
-    // position : avant le (index)-ième participant déclaré, sinon
-    // après la dernière déclaration (ou l'en-tête / autonumber)
+    this.#placeDeclaration(node, options.index);
+  }
+
+  /** Range une déclaration : avant le (index)-ième participant
+   * déclaré, sinon après la dernière déclaration (ou l'en-tête /
+   * autonumber). */
+  #placeDeclaration(node: ParticipantNode, index?: number): void {
     const declarations: number[] = [];
     let headerIndex = 0;
     for (let i = 0; i < this.#nodes.length; i++) {
@@ -1088,17 +1190,154 @@ export class SequenceDocument {
       }
     }
     let position: number;
-    if (options.index !== undefined
-      && options.index >= 0 && options.index < declarations.length) {
-      position = declarations[options.index];
+    if (index !== undefined && index >= 0 && index < declarations.length) {
+      position = declarations[index];
     } else if (declarations.length > 0) {
       position = declarations[declarations.length - 1] + 1;
     } else {
       position = headerIndex + 1;
     }
     this.#nodes.splice(position, 0, node);
-    this.#index.set(alias, node);
+    this.#index.set(node.alias, node);
     this.#modified = true;
+  }
+
+  /** Crée une barre d'activation de `participant` : `activate` après
+   * le message `startId`, `deactivate` après le message `endId` (même
+   * indentation que chacun). */
+  addActivation(participant: string, startId: string, endId: string): void {
+    this.#requireParticipant(participant);
+    const insertAfter = (id: string, line: string) => {
+      const location = this.#locate(id);
+      if (location === null) {
+        throw new UrbanSequenceError(
+          'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
+      }
+      const node = location.container[location.index] as MessageNode;
+      location.container.splice(location.index + 1, 0,
+        { kind: 'raw', raw: `${ node.indent }${ line } ${ participant }` });
+    };
+    // la fin d'abord : l'insertion ne décale pas le début
+    insertAfter(endId, 'deactivate');
+    insertAfter(startId, 'activate');
+    this.#modified = true;
+  }
+
+  /** Retire une barre d'activation : ses lignes `activate` /
+   * `deactivate`, ou ses raccourcis `+` / `-` sur les messages. */
+  removeActivation(start: ActivationEnd, end: ActivationEnd | null): void {
+    for (const part of [ start, end ]) {
+      if (part === null) {
+        continue;
+      }
+      if (part.kind === 'line') {
+        this.#removeRaw(part.ref);
+      } else {
+        const node = this.#index.get(part.id);
+        if (node !== undefined && node.kind === 'message') {
+          node.activation = node.activation.replace(part.sign, '');
+          node.dirty = true;
+          node.full = true;
+        }
+      }
+    }
+    this.#modified = true;
+  }
+
+  #removeRaw(ref: object): void {
+    const remove = (nodes: CstNode[]): boolean => {
+      const index = nodes.indexOf(ref as CstNode);
+      if (index !== -1) {
+        nodes.splice(index, 1);
+        return true;
+      }
+      return nodes.some((node) => node.kind === 'block'
+        && node.branches.some((branch) => remove(branch.children)));
+    };
+    remove(this.#nodes);
+  }
+
+  /** Déplace un participant à la position `index` (0 = tout à gauche)
+   * de l'ordre des participants : réordonne les lignes de déclaration
+   * ; les participants implicites concernés reçoivent leur
+   * déclaration. Les messages, notes et blocs ne changent pas. Rend
+   * false si rien ne change (même place). */
+  moveParticipant(id: string, index: number): boolean {
+    const order = this.getModel().participants
+      .map((participant) => participant.id);
+    const from = order.indexOf(id);
+    if (from === -1) {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `participant inconnu : « ${ id } »`, { id });
+    }
+    const to = Math.max(0, Math.min(order.length - 1, Math.trunc(index)));
+    if (to === from) {
+      return false;
+    }
+    // tous les participants jusqu'à la position la plus à droite en
+    // jeu doivent être déclarés pour que leur ordre soit écrit
+    this.declareParticipant(order[Math.max(from, to)]);
+    const final = order.filter((entry) => entry !== id);
+    final.splice(to, 0, id);
+    const node = this.#index.get(id) as ParticipantNode;
+    const at = this.#nodes.indexOf(node);
+    if (at === -1) {
+      return false; // déclaration hors du niveau racine : non déplacée
+    }
+    this.#nodes.splice(at, 1);
+    // avant le participant déclaré qui le suit dans l'ordre final,
+    // sinon après la dernière déclaration
+    const next = final.slice(to + 1)
+      .map((alias) => this.#index.get(alias))
+      .find((entry): entry is ParticipantNode =>
+        entry !== undefined && entry.kind === 'participant');
+    if (next !== undefined) {
+      this.#nodes.splice(this.#nodes.indexOf(next), 0, node);
+    } else {
+      let last = -1;
+      this.#nodes.forEach((entry, i) => {
+        if (entry.kind === 'participant') {
+          last = i;
+        }
+      });
+      this.#nodes.splice(last + 1, 0, node);
+    }
+    this.#modified = true;
+    return true;
+  }
+
+  /** Déclare un participant implicite (ligne `participant <id>`) sans
+   * changer l'ordre des participants : déclarés d'abord, implicites
+   * ensuite, donc les implicites qui le précèdent sont déclarés avec
+   * lui, dans l'ordre. Sans effet s'il est déjà déclaré. */
+  declareParticipant(id: string): void {
+    if (this.isDeclaredParticipant(id)) {
+      return;
+    }
+    const order = this.getModel().participants
+      .map((participant) => participant.id);
+    if (!order.includes(id)) {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `participant inconnu : « ${ id } »`, { id });
+    }
+    const indent = this.#bodyIndent();
+    for (const alias of order) {
+      if (!this.isDeclaredParticipant(alias)) {
+        this.#placeDeclaration({
+          kind: 'participant',
+          raw: `${ indent }participant ${ alias }`,
+          indent,
+          keyword: 'participant',
+          alias,
+          label: alias,
+          hasAs: false,
+          dirty: false
+        });
+      }
+      if (alias === id) {
+        break;
+      }
+    }
   }
 
   /** Vérifie qu'un participant existe (déclaré ou implicite). */
@@ -1191,7 +1430,7 @@ export class SequenceDocument {
       + options.to;
     const node: MessageNode = {
       kind: 'message',
-      raw: `${ leftRaw }: ${ label }`,
+      raw: `${ leftRaw }: ${ encodeText(label) }`,
       leftRaw,
       indent,
       idTag: { raw: null, id, regenerated: false },
@@ -1245,7 +1484,7 @@ export class SequenceDocument {
       + options.participants.join(',');
     const node: NoteNode = {
       kind: 'note',
-      raw: `${ leftRaw }: ${ text }`,
+      raw: `${ leftRaw }: ${ encodeText(text) }`,
       leftRaw,
       indent,
       idTag: { raw: null, id, regenerated: false },

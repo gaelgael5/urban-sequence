@@ -119,8 +119,14 @@ describe('tracer un message', () => {
     expect(lastItem().to).toBe('C');
   });
 
-  it('relâché sur le participant de départ : message vers lui-même', () => {
-    trace('A', lifeX('A') + 4, bottomY());
+  it('sorti de la ligne de vie puis revenu dessus : message vers lui-même', () => {
+    const box = headerOf('A').getBoundingClientRect();
+    const y = bottomY();
+    pointer(headerOf('A'), 'pointerdown', (box.left + box.right) / 2,
+      (box.top + box.bottom) / 2);
+    pointer(svg(), 'pointermove', lifeX('A') + 90, y);
+    pointer(svg(), 'pointermove', lifeX('A') + 4, y);
+    pointer(svg(), 'pointerup', lifeX('A') + 4, y);
     expect(lastItem().from).toBe('A');
     expect(lastItem().to).toBe('A');
   });
@@ -153,7 +159,7 @@ describe('tracer un message', () => {
 
   it('lecture seule : aucun geste, aucune flèche provisoire', async () => {
     element.readonly = true;
-    await until(() => !root().querySelector('.us-editbar'));
+    await until(() => !root().querySelector('.us-wrap-bar'));
     const before = element.getSource().mermaid;
     const box = headerOf('C').getBoundingClientRect();
     pointer(headerOf('C'), 'pointerdown', box.left + 5, box.top + 5);

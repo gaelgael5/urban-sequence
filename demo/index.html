@@ -42,13 +42,19 @@
           <button id="dl-mmd">.mmd</button>
           <button id="dl-yaml">.extend.yaml</button>
           <button id="export-sans-ids">.mmd sans ids</button>
+          <button id="dl-svg" title="exportSvg()">.svg</button>
+          <button id="dl-puml" title="exportPlantUml()">.puml</button>
           <span class="sep">Import :</span>
           <button id="importer">Importer Mermaid…</button>
           <button id="renommer" title="update → urban-sequence-change">Renommer le 1er message</button>
         </div>
         <p class="aide">Au dessin : cliquez près d'un élément pour le
           sélectionner, glissez depuis le vide pour un lasso, tirez d'un
-          participant vers un autre pour tracer un message.</p>
+          participant vers un autre pour tracer un message (verticalement le
+          long d'une ligne de vie : une barre d'activation), double-cliquez
+          une étiquette pour la modifier ; Ctrl+clic (Cmd sur Mac) sur
+          l'étiquette d'un participant puis glisser pour le déplacer ; Ctrl+Z / Ctrl+Y pour annuler
+          ou rétablir.</p>
         <details class="options">
           <summary>Options d'intégration (côté hôte)</summary>
           <label class="case"><input id="toolbox-hote" type="checkbox">
@@ -60,8 +66,13 @@
               <button type="button" data-hote="participant">+ Participant</button>
               <button type="button" data-hote="message">+ Message</button>
               <button type="button" data-hote="note">+ Note</button>
+              <button type="button" data-hote="undo" disabled>↶ Annuler</button>
+              <button type="button" data-hote="redo" disabled>↷ Rétablir</button>
             </div>
           </div>
+          <label class="case">Espace entre participants (participant-gap) :
+            <input id="espace-participants" type="number" min="0" step="2"
+              value="42" class="nombre"> px</label>
           <label class="case"><input id="fenetre-integree" type="checkbox">
             Fenêtre de propriétés intégrée du composant, pour un hôte
             sans grille de propriétés (pas de preventDefault())</label>

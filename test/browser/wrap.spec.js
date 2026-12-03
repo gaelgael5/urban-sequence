@@ -185,3 +185,50 @@ describe('encadrement', () => {
       .filter((item) => item.kind === 'block')).toEqual([]);
   });
 });
+
+describe('barre « Encadrer » hors du dessin (toolbox="none")', () => {
+  const HUIT = 'sequenceDiagram\n'
+    + Array.from({ length: 8 }, (_, i) =>
+      `  participant P${ i } as Service numéro ${ i }\n`).join('')
+    + '  %% @m-loin\n'
+    + '  P0->>P7: un message qui traverse tout le diagramme\n';
+
+  it('dans la barre d’édition, jamais sur le dessin, sans faire sauter le dessin', async () => {
+    element.toolbox = 'none';
+    await load(HUIT);
+    const root = element.shadowRoot;
+    const scroller = root.querySelector('.urban-sequence-scroll');
+    expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth);
+    const svgTop = root.querySelector('svg').getBoundingClientRect().top;
+    // présente (grisée) avant toute sélection : l'espace est réservé
+    const bar = root.querySelector('.us-editbar .us-wrap-bar');
+    expect(bar).not.toBeNull();
+    expect(root.querySelector('.us-toolbox')).toBeNull();
+    click(group('m-loin'));
+    await until(() => !root.querySelector('.us-wrap-bar button').disabled);
+    expect(root.querySelector('.us-wrap-bar').closest('.us-editbar'))
+      .not.toBeNull();
+    expect(root.querySelector('.us-editbar').getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(scroller.getBoundingClientRect().top + 1);
+    expect(root.querySelector('svg').getBoundingClientRect().top)
+      .toBe(svgTop);
+    // défilement au maximum à droite : la barre reste au-dessus
+    scroller.scrollLeft = scroller.scrollWidth;
+    expect(root.querySelector('.us-editbar').getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(scroller.getBoundingClientRect().top + 1);
+    // désélection : le dessin ne bouge pas
+    element.select([]);
+    await until(() => root.querySelector('.us-wrap-bar button').disabled);
+    expect(root.querySelector('svg').getBoundingClientRect().top)
+      .toBe(svgTop);
+  });
+
+  it('en lecture seule : la barre ne garde que le zoom', async () => {
+    await load(HUIT);
+    element.readonly = true;
+    await until(() => !element.shadowRoot.querySelector('.us-wrap-bar'));
+    expect(element.shadowRoot.querySelector('.us-editbar .us-zoom'))
+      .not.toBeNull();
+    expect(element.shadowRoot.querySelector('.us-toolbox')).toBeNull();
+  });
+});

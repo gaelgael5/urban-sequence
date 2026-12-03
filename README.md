@@ -51,6 +51,23 @@ et `/api/sequence/urban-sequence.css`, puis utilise l'élément :
 Les déclarations TypeScript du contrat sont servies sous
 `/api/sequence/types/`.
 
+L'écart minimal entre deux participants voisins se règle par
+l'attribut `participant-gap` (px, 42 par défaut) :
+`<urban-sequence participant-gap="80">`.
+
+Relier un élément à un objet de l'hôte (la carto d'Ossie, par
+exemple) : la grille de l'hôte écrit la clé d'annexe `link` —
+`apply(id, { extend: { link: { ref: 'flux/FLX-1', label: 'Flux commande' } } })`,
+`link: null` pour la retirer. Le composant n'interprète pas `ref` : il
+montre un pictogramme de lien sur le message ou le participant, avec
+le libellé en info-bulle (absent des exports).
+
+Icônes de participants : l'hôte fournit son catalogue
+(`element.icons = { base: '<svg …>…</svg>' }`, SVG assaini à
+l'entrée ; `currentColor` pour suivre le thème) ; un participant les
+reçoit par l'annexe (`items.<alias>.icon: base`), jamais par le
+`.mmd`. Le composant ne livre aucune icône.
+
 Pour afficher sa propre grille de propriétés à la place de la petite
 fenêtre intégrée, l'hôte écoute `urban-sequence-select`, appelle
 `preventDefault()` et modifie par `apply(id, patch)` — voir
@@ -76,6 +93,35 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
   Libellé par défaut : « message », comme l'outil de la boîte à
   outils — un libellé vide laisserait une flèche sans texte, difficile
   à viser pour la renommer.
+- **Barre d'activation** : tirer verticalement le long de la ligne de
+  vie d'un participant, sans la quitter, trace une barre (pas une
+  flèche), calée sur les messages les plus proches ; un clic la
+  sélectionne, Suppr la retire. Les barres écrites dans le texte
+  (`A->>+B`, `B-->>-A`, `activate` / `deactivate`) sont dessinées,
+  imbriquées comprises.
+- **Déplacer un participant** (sa ligne de vie et ses messages
+  suivent) : Ctrl+clic (Cmd sur Mac) sur son étiquette, ou double-clic
+  en gardant le second appui, puis glisser à gauche ou à droite (un
+  repère montre sa future place) ; ou flèches gauche / droite quand il
+  est sélectionné.
+- **Double-clic sur une étiquette** (message, nom d'un participant,
+  note, condition d'un bloc) : le libellé s'édite sur place ; Entrée
+  ou clic ailleurs valide, Échap annule.
+- **Zoom** : boutons −, niveau, +, ajuster, tout afficher dans la
+  barre du composant ; Ctrl/Cmd + molette ou pincement autour du
+  pointeur ; Ctrl/Cmd + `+` / `-` / `0`. L'hôte fixe le zoom au
+  chargement (`zoom="fit-width"`, `zoom="1.5"`…), le pilote par
+  `zoomIn()`, `zoomOut()`, `zoomTo(niveau)`, `fit(mode)` et peut
+  retenir le choix grâce à `urban-sequence-zoom`.
+- **Annuler / rétablir** : Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z ou Ctrl+Y quand
+  le dessin a le focus, ou les boutons ↶ ↷ de la barre d'édition. Un
+  hôte avec sa propre boîte à outils (`toolbox="none"`) appelle
+  `undo()` / `redo()` et grise ses boutons sur l'événement
+  `urban-sequence-history` (`canUndo`, `canRedo`). L'historique
+  (`undoDepth` actions, 100 par défaut) dure tant que le document est
+  ouvert : enregistrer (`getSource()`) ne le vide pas, `setSource()`
+  le vide — un hôte ne doit donc pas rappeler `setSource()` après
+  chaque enregistrement.
 - Un appui sur la boîte d'un participant ou à quelques pixels de sa
   ligne de vie démarre un tracé ; ailleurs dans le vide, un lasso :
   les deux gestes ne se confondent jamais.
@@ -87,6 +133,29 @@ d'erreur, formats stockés, délégués) est **figée** dans
 [`docs/contrat.yaml`](docs/contrat.yaml), avec sa politique semver ;
 ce qui n'y figure pas est interne. Les libellés et messages d'erreur
 ne font pas partie du contrat : un hôte s'appuie sur les codes.
+
+## Compatibilité Mermaid
+
+Le texte stocké et `exportMermaid()` visent **Mermaid 11** (vérifié en
+test avec Mermaid 11.17.2, qui n'est qu'une dépendance de test : le
+composant ne l'embarque pas).
+
+- Un `;` dans un libellé s'écrit `#59;` (Mermaid refuse un `;` brut) ;
+  les codes numériques Mermaid (`#59;`, `#9829;`…) sont décodés dans
+  le modèle. Un texte chargé tel quel reste réécrit sans perte ;
+  `exportMermaid()` rend toujours un texte valide.
+- `exportMermaid({ withTypes: true })` traduit une icône dont le nom
+  est un type de participant Mermaid 11 (`database`, `queue`,
+  `collections`, `boundary`, `control`, `entity`) en
+  `participant A@{ "type" : "database" }` ; les autres icônes restent
+  dans l'annexe. Cette syntaxe est relue et conservée.
+
+## Export SVG
+
+`await element.exportSvg()` rend un SVG autonome du diagramme
+courant (thème actif, styles intégrés, sans repères d'édition, à
+100 %). Sans élément : `import { toSvg } from '…/urban-sequence.js'`
+puis `toSvg(texteMermaid)` (options : `palette`, `participantGap`).
 
 ## Import PlantUML — correspondances
 
@@ -113,6 +182,39 @@ Non converti (avertissement) : `activate` / `deactivate`,
 séparateurs `== … ==`, délais `...`, `|||`, `ref over`, `box`,
 `skinparam`, préprocesseur `!…`, couleurs, `create` / `destroy`,
 `header` / `footer` / `legend`.
+
+## Export PlantUML — correspondances
+
+`element.exportPlantUml()` ou, sans élément, `toPlantUml(mermaid)`.
+Chaque export des fixtures est vérifié par le vrai PlantUML en CI.
+L'aller-retour n'est pas garanti sans perte ; ce qui change est listé
+ici.
+
+| Mermaid | PlantUML |
+|---|---|
+| `participant A as Nom` / `actor` | `participant "Nom" as A` / `actor` — tous déclarés, dans l'ordre |
+| `->>` / `-->>` | `->` / `-->` |
+| `-)` / `--)` | `->>` / `-->>` |
+| `-x` / `--x` | `->x` / `-->x` |
+| `->` / `-->` (sans pointe) | `->` / `-->` (PlantUML n'a pas de flèche sans pointe : **perte**) |
+| `alt`/`else`, `opt`, `loop`, `break`, `critical` | identiques |
+| `par`/`and` | `par`/`else` |
+| `critical`/`option` | `critical`/`else` |
+| `rect` | `group` (relu `critical` à l'import : **perte**) |
+| `Note left of` / `right of` / `over A,B` | `note left of` / `right of` / `over A, B` |
+| `<br/>` | `\n` |
+| `autonumber [début [pas]]`, `title` | identiques |
+| `%% @id` | `' @id` |
+| `A->>+B` / `B-->>-A` (activation) | `A -> B ++` / `B --> A --` |
+| `activate` / `deactivate` | identiques (deux changements d'activation d'un participant sur le même message sont fusionnés : PlantUML les refuse) |
+| ligne non reconnue | `' [non converti] …` |
+
+Texte : `~` (caractère d'échappement de PlantUML) est doublé, et les
+marques Creole (`**`, `//`, `""`, `--`, `__`, `^^`), `<` et `\n`
+littéral sont précédés de `~` ; l'import fait l'inverse. Pertes
+connues à l'aller-retour : les guillemets d'un nom de participant
+deviennent des apostrophes, les espaces en fin de libellé
+disparaissent.
 
 ## Thème
 

@@ -12,6 +12,22 @@ export const CHANGE_EVENT = 'urban-sequence-change';
 /** Événement de sélection, annulable (l'hôte affiche alors sa propre fenêtre). */
 export const SELECT_EVENT = 'urban-sequence-select';
 
+/** Événement d'historique : canUndo / canRedo ont changé. */
+export const HISTORY_EVENT = 'urban-sequence-history';
+
+/** Événement de zoom : le niveau ou le mode a changé. */
+export const ZOOM_EVENT = 'urban-sequence-zoom';
+
+/** Mode de zoom : niveau choisi, ou ajusté (tient au redimensionnement). */
+export type ZoomMode = 'fixed' | 'fit-width' | 'fit-all';
+
+/** detail de l'événement `urban-sequence-zoom`. */
+export interface ZoomDetail {
+  /** 1 = 100 %. */
+  zoom: number;
+  mode: ZoomMode;
+}
+
 /** Types de flèche Mermaid d'un message. */
 export type ArrowKind =
   | 'solid'
@@ -23,9 +39,19 @@ export type ArrowKind =
   | 'solid-async'
   | 'dotted-async';
 
-/** Entrée d'annexe d'un item : description Markdown + clés libres de l'hôte. */
+/** Lien d'un élément vers un objet de l'hôte (clé d'annexe `link`) :
+ * `ref` identifie l'objet chez l'hôte (format libre, non interprété),
+ * `label` est son nom lisible (info-bulle du marqueur). */
+export interface ItemLink {
+  ref: string;
+  label?: string;
+}
+
+/** Entrée d'annexe d'un item : description Markdown, lien vers un objet
+ * de l'hôte, clés libres de l'hôte. */
 export interface ExtendEntry {
   description?: string;
+  link?: ItemLink;
   [hostKey: string]: unknown;
 }
 
@@ -104,6 +130,12 @@ export interface SequenceModel {
 export interface ChangeDetail {
   mermaid: string;
   extend: SequenceExtend;
+}
+
+/** detail de l'événement `urban-sequence-history`. */
+export interface HistoryDetail {
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /** detail de l'événement `urban-sequence-select`. */

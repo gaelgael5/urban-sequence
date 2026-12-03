@@ -150,6 +150,11 @@ main {
   margin-bottom: 6px;
 }
 
+.options .nombre {
+  width: 5em;
+  font: inherit;
+}
+
 .options .case {
   padding-left: 0;
   padding-right: 0;

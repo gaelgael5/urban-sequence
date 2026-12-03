@@ -45,6 +45,7 @@
     "@vitest/browser-playwright": "^5.1.2",
     "eslint": "^10.15.0",
     "globals": "^16.0.0",
+    "mermaid": "11.17.2",
     "playwright": "^1.65.1",
     "typescript": "~6.0.0",
     "typescript-eslint": "^8.74.0",

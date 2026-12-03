@@ -1,0 +1,15 @@
+sequenceDiagram
+  participant B@{ "type" : "database" } as Base de données
+  participant Q@{ "type" : "queue" }
+  participant C as Client #59; web
+  %% @m-e1
+  C->>B: prix #59; stock #35;12 #9829;
+  %% @m-e2
+  B-->>Q: suite
+  %% @n-e1
+  Note over C,B: a #59; b
+  %% @b-e1
+  alt cas #59; un
+    %% @m-e3
+    Q->>C: fin
+  end
