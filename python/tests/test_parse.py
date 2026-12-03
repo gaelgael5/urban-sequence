@@ -77,6 +77,17 @@ def test_extend_entries_are_exposed_and_wrapped():
     assert participant["extend"] == {"value": "pas un objet"}
 
 
+def test_diagram_entry_is_exposed():
+    text = "sequenceDiagram\n  A->>B: x\n"
+    references = [{"cle": "DOM-1", "type": "domaine", "nom": "Commande"}]
+    model = parse(text, {"version": 1, "items": {},
+                         "diagram": {"references": references}})
+    assert model["extend"] == {"references": references}
+    assert parse(text)["extend"] == {}
+    assert parse(text, {"version": 1, "diagram": "x"})["extend"] \
+        == {"value": "x"}
+
+
 def test_duplicate_id_is_regenerated():
     text = ("sequenceDiagram\n"
             "  %% @m-dupe\n"

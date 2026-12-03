@@ -4,6 +4,51 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## Non publié
+
+**Rupture du contrat** (version majeure à la publication) — la clé
+d'annexe `link { ref, label? }`, publiée en 0.2.0 et encore utilisée
+par aucun hôte, est remplacée par `reference { cle, type, nom? }`,
+alignée sur urban-bpmn et urban-dmn :
+
+- `ItemLink` / `ExtendEntry.link` deviennent `ObjectReference` /
+  `ExtendEntry.reference` ; `comportements.liens` devient
+  `comportements.references` ;
+- l'hôte écrit `apply(id, { extend: { reference: { cle, type, nom } } })`
+  (ou `update`), `reference: null` la retire ; le marqueur montre le
+  nom (sinon la clé) suivi du type ;
+- une ancienne clé `link` n'est plus lue : elle reste dans l'annexe,
+  sans marqueur ;
+- démonstration : champs « Référence (clé / type / nom) » dans la
+  grille.
+
+Références du diagramme entier vers des objets de l'hôte (contrat :
+entrée d'annexe `diagram`, méthode `updateDiagram`, champ `extend` de
+`getModel()`, `comportements.references` — ajouts compatibles) :
+
+- annexe : `diagram: { references: [{ cle, type, nom? }] }` (même
+  forme `ObjectReference` que la référence d'un élément), plus les
+  clés propres de l'hôte, conservées sans être lues ;
+- `updateDiagram({ extend })` : fusion clé à clé (`null` retire),
+  émet `urban-sequence-change`, s'annule et se rétablit, `READONLY` en
+  lecture seule, `TypeError` si le patch est mal formé ; avec un
+  Mermaid illisible, l'annexe est modifiée quand même ;
+- lecture : `getModel().extend` (une copie), et le même `extend` dans
+  `urban_sequence.parse` (Python) ;
+- rien sur le dessin ni dans les exports : l'hôte montre ces
+  références ;
+- démonstration : quand rien n'est sélectionné, la grille montre
+  « Diagramme » et les objets rattachés (rattacher, modifier,
+  retirer) ; l'exemple « Commande » en porte deux ; le téléchargement
+  `.extend.yaml` garde désormais `diagram` et les clés racine de
+  l'hôte.
+
+Correctifs :
+
+- `docs/contrat.yaml` est de nouveau un YAML valide (une valeur non
+  citée le cassait depuis 0.2.0) ; un test le vérifie, ainsi que la
+  présence de chaque méthode et propriété du contrat sur l'élément.
+
 ## 0.2.0 — 2026-12-03
 
 Icônes de participants fournies par l'hôte (contrat : propriété

@@ -8,10 +8,36 @@
 
 import { parse as parseYaml } from 'yaml';
 
-import type { ExtendEntry, SequenceExtend } from '../contract/types.ts';
+import type {
+  DiagramExtend, ExtendEntry, SequenceExtend
+} from '../contract/types.ts';
 
 export function emptyExtend(): SequenceExtend {
   return { version: 1, items: {} };
+}
+
+function isPlainObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Fusionne un patch dans une entrée d'annexe (item ou diagramme) :
+ * clé à clé, `null` retire la clé, les valeurs sont copiées. Rend la
+ * nouvelle entrée (vide si plus aucune clé).
+ */
+export function mergeEntry<T extends Record<string, unknown>>(
+  entry: T | undefined,
+  patch: Record<string, unknown>
+): T {
+  const merged = { ...entry } as Record<string, unknown>;
+  for (const [ field, value ] of Object.entries(patch)) {
+    if (value === null) {
+      delete merged[field];
+    } else {
+      merged[field] = JSON.parse(JSON.stringify(value));
+    }
+  }
+  return merged as T;
 }
 
 /**
@@ -43,16 +69,23 @@ export function normalizeExtend(
     for (const [ id, entry ] of Object.entries(sourceItems)) {
       // une entrée non-objet est conservée telle quelle (clé hôte
       // libre) mais exposée comme objet vide côté modèle
-      items[id] = (typeof entry === 'object' && entry !== null
-        && !Array.isArray(entry))
+      items[id] = isPlainObject(entry)
         ? { ...entry as ExtendEntry }
         : { value: entry } as ExtendEntry;
     }
   }
-  const extend: SequenceExtend = { version: 1, items };
+  const extend: SequenceExtend = { version: 1 } as SequenceExtend;
+  // entrée du diagramme entier : même traitement qu'une entrée d'item
+  const diagram = source.diagram;
+  if (diagram !== undefined && diagram !== null) {
+    extend.diagram = isPlainObject(diagram)
+      ? { ...diagram as DiagramExtend }
+      : { value: diagram };
+  }
+  extend.items = items;
   // clés inconnues au niveau racine : conservées sans être lues
   for (const [ key, val ] of Object.entries(source)) {
-    if (key !== 'version' && key !== 'items') {
+    if (key !== 'version' && key !== 'items' && key !== 'diagram') {
       (extend as unknown as Record<string, unknown>)[key] = val;
     }
   }
