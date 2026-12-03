@@ -4,6 +4,18 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## Non publiée
+
+Correction — barre « Encadrer » (bug signalé dans Ossie-studio) :
+
+- avec `toolbox="none"`, la barre « Encadrer » flottait en haut à
+  droite et cachait l'en-tête du dernier participant. La **barre
+  d'édition** au-dessus du dessin est désormais présente dès que le
+  diagramme est modifiable, boîte à outils intégrée ou non : la barre
+  « Encadrer » y vit toujours (grisée sans sélection, espace réservé),
+  ne recouvre jamais le dessin, reste visible au défilement et passe à
+  la ligne si la place manque. Absente en lecture seule.
+
 ## 0.1.1 — 2026-12-02
 
 Tracer un message au dessin (contrat : `comportements.trace`, ajout

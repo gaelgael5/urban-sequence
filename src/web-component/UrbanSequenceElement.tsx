@@ -376,29 +376,12 @@ g[data-item-id="__us-trace__"] {
   font-size: 12px;
 }
 .us-wrap-bar {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 4;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
-  background: var(--urban-sequence-surface, #ffffff);
-  border: 1px solid var(--urban-sequence-border, #b9c7cc);
-  border-radius: 6px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
-  font-size: 12px;
-}
-/* Dans la barre d'édition : ni flottante ni encadrée, poussée à
- * droite. Sans boîte à outils (toolbox="none"), elle reste flottante
- * pour ne pas décaler le dessin à chaque sélection. */
-.us-editbar .us-wrap-bar {
-  position: static;
   margin-left: auto;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
+  font-size: 12px;
 }
 .us-editbar .us-insert-hint {
   position: static;
@@ -1125,15 +1108,19 @@ function View(props: {
     return (
       <div className="urban-sequence-diagram-wrap" tabIndex={0}
         onKeyDown={props.onDiagramKeyDown}>
-        {props.toolbox !== null && (
-          // barre d'édition dans le flux : elle ne recouvre jamais
-          // le dessin et ne défile pas avec lui
+        {!props.readOnly && (
+          // barre d'édition dans le flux, présente dès que le diagramme
+          // est modifiable (toolbox="none" compris) : elle ne recouvre
+          // jamais le dessin, ne défile pas avec lui, et son espace est
+          // réservé (la sélection ne fait pas sauter le dessin)
           <div className="us-editbar">
-            <Toolbox
-              canWrapSelection={props.toolbox.canWrapSelection}
-              autonumberOn={props.toolbox.autonumberOn}
-              onAction={props.onToolbox}
-            />
+            {props.toolbox !== null && (
+              <Toolbox
+                canWrapSelection={props.toolbox.canWrapSelection}
+                autonumberOn={props.toolbox.autonumberOn}
+                onAction={props.onToolbox}
+              />
+            )}
             {insertHint}
             {wrapBar ?? (
               <WrapBar count={0} canWrap={false} onWrap={props.onWrap} />
@@ -1172,8 +1159,6 @@ function View(props: {
               <div className="us-lasso" style={props.lasso} />
             )}
             {props.trace !== null && <TraceOverlay view={props.trace} />}
-            {props.toolbox === null && wrapBar}
-            {props.toolbox === null && insertHint}
             {props.propsWindow !== null && props.windowItem !== null && (
               <PropertyWindow
                 item={props.windowItem}
