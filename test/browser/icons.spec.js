@@ -108,4 +108,17 @@ describe('icônes de participants', () => {
     expect(element.exportPlantUml()).toContain('participant A\n\' icône : db');
     expect(toPlantUml(MMD)).not.toContain('icône');
   });
+
+  it('les attributs de présentation de la racine (fill, stroke) sont gardés', async () => {
+    element.icons = { db: '<svg viewBox="0 0 24 24" fill="none" '
+      + 'stroke="currentColor" stroke-width="1.6" onclick="x()">'
+      + '<rect x="3" y="3" width="18" height="7"/></svg>' };
+    await load();
+    await until(() => iconsOf('A').length === 2);
+    const group = iconsOf('A')[0].querySelector('g');
+    expect(group.getAttribute('fill')).toBe('none');
+    expect(group.getAttribute('stroke')).toBe('currentColor');
+    expect(iconsOf('A')[0].outerHTML).not.toContain('onclick');
+  });
 });
+

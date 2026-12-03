@@ -14,6 +14,13 @@ export interface PreparedIcon {
   body: string;
 }
 
+/** Attributs de présentation de la racine reportés sur l'icône. */
+const PRESENTATION = new Set([
+  'fill', 'fill-rule', 'fill-opacity', 'stroke', 'stroke-width',
+  'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
+  'stroke-opacity', 'stroke-dasharray', 'opacity', 'color'
+]);
+
 const FORBIDDEN = new Set([
   'script', 'foreignobject', 'iframe', 'object', 'embed', 'audio', 'video'
 ]);
@@ -50,9 +57,20 @@ export function prepareIcon(markup: string): PreparedIcon | null {
   const viewBox = root.getAttribute('viewBox')
     ?? (width > 0 && height > 0 ? `0 0 ${ width } ${ height }` : '0 0 24 24');
   const serializer = new XMLSerializer();
-  const body = [ ...root.childNodes ]
+  const inner = [ ...root.childNodes ]
     .map((child) => serializer.serializeToString(child)).join('');
-  return { viewBox: viewBox.replace(/[^0-9.\s,-]/g, ''), body };
+  // les attributs de présentation de la racine (fill="none",
+  // stroke="currentColor"…) passent sur un groupe englobant
+  const inherited = [ ...root.attributes ]
+    .filter((attribute) => PRESENTATION.has(attribute.name.toLowerCase())
+      && !attribute.value.toLowerCase().includes('url('))
+    .map((attribute) =>
+      ` ${ attribute.name }="${ attribute.value.replace(/"/g, '&quot;') }"`)
+    .join('');
+  return {
+    viewBox: viewBox.replace(/[^0-9.\s,-]/g, ''),
+    body: inherited === '' ? inner : `<g${ inherited }>${ inner }</g>`
+  };
 }
 
 /** Prépare un catalogue entier ; les icônes illisibles sont ignorées. */
