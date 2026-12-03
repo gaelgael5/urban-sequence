@@ -55,12 +55,21 @@ L'écart minimal entre deux participants voisins se règle par
 l'attribut `participant-gap` (px, 42 par défaut) :
 `<urban-sequence participant-gap="80">`.
 
-Relier un élément à un objet de l'hôte (la carto d'Ossie, par
-exemple) : la grille de l'hôte écrit la clé d'annexe `link` —
-`apply(id, { extend: { link: { ref: 'flux/FLX-1', label: 'Flux commande' } } })`,
-`link: null` pour la retirer. Le composant n'interprète pas `ref` : il
-montre un pictogramme de lien sur le message ou le participant, avec
-le libellé en info-bulle (absent des exports).
+Rattacher un élément à un objet de l'hôte (la carto d'Ossie, par
+exemple) : la grille de l'hôte écrit la clé d'annexe `reference`,
+avec les mêmes champs qu'urban-bpmn et urban-dmn —
+`apply(id, { extend: { reference: { cle: 'FLX-1', type: 'flux', nom: 'Flux commande' } } })`,
+`reference: null` pour la retirer. Le composant n'interprète pas
+`cle` : il montre un pictogramme de lien sur le message ou le
+participant, avec le nom en info-bulle (absent des exports).
+
+Documents attachés au diagramme entier : quand rien n'est
+sélectionné, la grille de l'hôte les écrit dans l'entrée `diagram` de
+l'annexe —
+`element.updateDiagram({ extend: { documents: [ { type: 'contrat', cle: 'CTR-1', nom: 'API Commande' } ] } })`
+— et les relit par `element.getModel().extend.documents` (même champ
+`extend` dans `urban_sequence.parse`). Rien n'est dessiné : c'est
+l'hôte qui les montre ; la modification s'annule comme les autres.
 
 Icônes de participants : l'hôte fournit son catalogue
 (`element.icons = { base: '<svg …>…</svg>' }`, SVG assaini à

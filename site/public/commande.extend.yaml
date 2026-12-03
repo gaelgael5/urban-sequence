@@ -1,4 +1,8 @@
 version: 1
+diagram:
+  documents:
+    - { type: contrat, cle: CTR-API-COMMANDE, nom: "API Commande (OpenAPI)" }
+    - { type: spec, cle: "https://exemple.test/specs/commande.md" }
 items:
   A:
     icon: serveur

@@ -8,6 +8,8 @@ import {
   ZOOM_EVENT,
   SELECT_EVENT,
   type ArrowKind,
+  type DiagramExtend,
+  type DiagramPatch,
   type HistoryDetail,
   type ZoomMode,
   type Item,
@@ -35,7 +37,9 @@ import {
   type RenderRow,
   type UpdatePatch
 } from '../model/document.ts';
-import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
+import {
+  cloneExtend, emptyExtend, mergeEntry, normalizeExtend
+} from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
 import {
   ACTIVATION_W,
@@ -4182,12 +4186,17 @@ export class UrbanSequenceElement extends HTMLElement {
     };
   }
 
-  /** → { autonumber, participants, items } (contrat : modele). */
+  /** → { autonumber, participants, items, extend } (contrat : modele). */
   getModel(): SequenceModel {
     if (this.#doc !== null) {
       return this.#doc.getModel();
     }
-    return { autonumber: false, participants: [], items: [] };
+    return {
+      autonumber: false,
+      participants: [],
+      items: [],
+      extend: cloneExtend(this.#rawExtend).diagram ?? {}
+    };
   }
 
   /** Sélectionne par programme (contrat : select). N'émet pas
@@ -4284,5 +4293,46 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#sourceError = null;
     this.#refreshDiagram();
     this.#emitChange();
+  }
+
+  /**
+   * Modifie l'entrée d'annexe du diagramme entier (contrat :
+   * updateDiagram) — par exemple ses documents attachés :
+   * `updateDiagram({ extend: { documents: [ … ] } })`. Fusion clé à
+   * clé, `null` retire une clé. Le Mermaid ne change pas ; émet
+   * `urban-sequence-change`, s'annule comme toute modification. Un
+   * Mermaid illisible n'empêche rien : l'annexe est gardée telle quelle
+   * et modifiée.
+   */
+  updateDiagram(patch: DiagramPatch): void {
+    if (this.readonly) {
+      const error = new UrbanSequenceError(
+        'READONLY', 'modification demandée alors que readonly');
+      this.#emitError({ code: error.code, message: error.message });
+      throw error;
+    }
+    const entry = (patch as { extend?: unknown } | null)?.extend;
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new TypeError('updateDiagram attend { extend: { … } }');
+    }
+    if (this.#doc !== null) {
+      this.#doc.updateDiagram(entry as Record<string, unknown>);
+      this.#emitChange();
+      return;
+    }
+    // pas de modèle (Mermaid illisible) : l'annexe brute est modifiée,
+    // sans historique — rien n'est perdu quand le texte sera corrigé
+    const merged = mergeEntry<DiagramExtend>(this.#rawExtend.diagram,
+      entry as Record<string, unknown>);
+    if (Object.keys(merged).length === 0) {
+      delete this.#rawExtend.diagram;
+    } else {
+      this.#rawExtend.diagram = merged;
+    }
+    this.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
+      detail: this.getSource(),
+      bubbles: true,
+      composed: true
+    }));
   }
 }

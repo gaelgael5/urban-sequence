@@ -39,25 +39,48 @@ export type ArrowKind =
   | 'solid-async'
   | 'dotted-async';
 
-/** Lien d'un élément vers un objet de l'hôte (clé d'annexe `link`) :
- * `ref` identifie l'objet chez l'hôte (format libre, non interprété),
- * `label` est son nom lisible (info-bulle du marqueur). */
-export interface ItemLink {
-  ref: string;
-  label?: string;
+/** Référence d'un élément vers un objet de l'hôte (clé d'annexe
+ * `reference`) — mêmes champs qu'urban-bpmn et urban-dmn : `cle`
+ * identifie l'objet chez l'hôte (format libre, non interprété),
+ * `type` est son type chez l'hôte, `nom` son nom lisible (info-bulle
+ * du marqueur). */
+export interface ItemReference {
+  cle: string;
+  type: string;
+  nom?: string;
 }
 
-/** Entrée d'annexe d'un item : description Markdown, lien vers un objet
- * de l'hôte, clés libres de l'hôte. */
+/** Entrée d'annexe d'un item : description Markdown, icône, référence
+ * vers un objet de l'hôte, clés libres de l'hôte. */
 export interface ExtendEntry {
   description?: string;
-  link?: ItemLink;
+  icon?: string;
+  reference?: ItemReference;
+  [hostKey: string]: unknown;
+}
+
+/** Document attaché au diagramme entier (annexe : `diagram.documents`)
+ * — mêmes champs qu'une référence : `cle` désigne le document chez
+ * l'hôte (clé ou adresse, format libre, non interprété), `type` son
+ * type, `nom` son nom lisible. */
+export interface DiagramDocument {
+  type: string;
+  cle: string;
+  nom?: string;
+}
+
+/** Entrée d'annexe du diagramme entier : documents attachés, clés
+ * libres de l'hôte. */
+export interface DiagramExtend {
+  documents?: DiagramDocument[];
   [hostKey: string]: unknown;
 }
 
 /** Annexe `.extend.yaml` : ce qui ne rentre pas dans le Mermaid. */
 export interface SequenceExtend {
   version: 1;
+  /** Entrée du diagramme entier (absente tant qu'elle est vide). */
+  diagram?: DiagramExtend;
   items: Record<string, ExtendEntry>;
 }
 
@@ -124,6 +147,15 @@ export interface SequenceModel {
   autonumber: Autonumber;
   participants: Participant[];
   items: Item[];
+  /** Entrée de l'annexe pour le diagramme entier (objet, peut être
+   * vide). */
+  extend: DiagramExtend;
+}
+
+/** Modification du diagramme entier (updateDiagram) : fusion clé à
+ * clé dans l'entrée d'annexe du diagramme, `null` retire une clé. */
+export interface DiagramPatch {
+  extend: Record<string, unknown>;
 }
 
 /** detail de l'événement `urban-sequence-change`. */

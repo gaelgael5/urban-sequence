@@ -16,6 +16,7 @@ import type {
   ArrowKind,
   Autonumber,
   Block,
+  DiagramExtend,
   ExtendEntry,
   Item,
   Message,
@@ -26,7 +27,7 @@ import type {
   SequenceSource
 } from '../contract/types.ts';
 import { UrbanSequenceError } from '../errors.ts';
-import { cloneExtend } from './extend.ts';
+import { cloneExtend, mergeEntry } from './extend.ts';
 import { generateId, ID_COMMENT_RE } from './ids.ts';
 import type {
   ArrowToken,
@@ -384,6 +385,27 @@ export class SequenceDocument {
     return this.#extend.items[id] ?? {};
   }
 
+  /** Entrée d'annexe du diagramme entier (copie ; vide si absente). */
+  #diagramExtend(): DiagramExtend {
+    return this.#extend.diagram === undefined
+      ? {}
+      : JSON.parse(JSON.stringify(this.#extend.diagram)) as DiagramExtend;
+  }
+
+  /**
+   * Modifie l'entrée d'annexe du diagramme entier (contrat :
+   * updateDiagram) : fusion clé à clé, `null` retire une clé ; une
+   * entrée sans clé disparaît de l'annexe. Le Mermaid ne change pas.
+   */
+  updateDiagram(patch: Record<string, unknown>): void {
+    const merged = mergeEntry<DiagramExtend>(this.#extend.diagram, patch);
+    if (Object.keys(merged).length === 0) {
+      delete this.#extend.diagram;
+    } else {
+      this.#extend.diagram = merged;
+    }
+  }
+
   getModel(): SequenceModel {
     const participants: Participant[] = [];
     const declared = new Set<string>();
@@ -488,7 +510,8 @@ export class SequenceDocument {
     return {
       autonumber: this.#autonumber,
       participants,
-      items
+      items,
+      extend: this.#diagramExtend()
     };
   }
 
@@ -736,15 +759,8 @@ export class SequenceDocument {
         case 'extend': {
           // fusion clé à clé ; null retire la clé, une entrée sans
           // clé disparaît de l'annexe
-          const entry = patch.extend as Record<string, unknown>;
-          const merged: ExtendEntry = { ...this.#extend.items[id] };
-          for (const [ field, value ] of Object.entries(entry)) {
-            if (value === null) {
-              delete merged[field];
-            } else {
-              merged[field] = JSON.parse(JSON.stringify(value));
-            }
-          }
+          const merged = mergeEntry<ExtendEntry>(this.#extend.items[id],
+            patch.extend as Record<string, unknown>);
           if (Object.keys(merged).length === 0) {
             delete this.#extend.items[id];
           } else {

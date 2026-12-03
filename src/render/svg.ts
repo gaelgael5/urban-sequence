@@ -63,12 +63,12 @@ function arrowStyle(arrow: ArrowKind): {
   return { dashed, marker: null };
 }
 
-/** Marqueur de lien vers un objet de l'hôte (annexe : link) : pastille
- * avec deux maillons, info-bulle = libellé du lien. */
-function linkMark(text: string, cx: number, cy: number): string {
-  return `<g class="us-link"><title>${ esc(text) }</title>`
-    + `<circle class="us-link-bg" cx="${ cx }" cy="${ cy }" r="6.5"/>`
-    + `<g class="us-link-glyph" transform="rotate(-35 ${ cx } ${ cy })">`
+/** Marqueur de référence vers un objet de l'hôte (annexe : reference) :
+ * pastille avec deux maillons, info-bulle = nom de l'objet. */
+function referenceMark(text: string, cx: number, cy: number): string {
+  return `<g class="us-reference"><title>${ esc(text) }</title>`
+    + `<circle class="us-reference-bg" cx="${ cx }" cy="${ cy }" r="6.5"/>`
+    + `<g class="us-reference-glyph" transform="rotate(-35 ${ cx } ${ cy })">`
     + `<rect x="${ cx - 4.5 }" y="${ cy - 2 }" width="5" height="4" rx="2"/>`
     + `<rect x="${ cx - 0.5 }" y="${ cy - 2 }" width="5" height="4" rx="2"/>`
     + '</g></g>';
@@ -125,11 +125,11 @@ function messageSvg(message: MessageShape, attrs: string): string {
       + `${ message.number }</text>`);
   }
 
-  if (message.linkHint !== undefined) {
+  if (message.referenceHint !== undefined) {
     parts.push(message.self
-      ? linkMark(message.linkHint, message.fromX + SELF_LOOP_W + 8,
+      ? referenceMark(message.referenceHint, message.fromX + SELF_LOOP_W + 8,
         message.y + SELF_LOOP_H / 2)
-      : linkMark(message.linkHint,
+      : referenceMark(message.referenceHint,
         Math.max(message.fromX, message.toX) - 14, message.y - 9));
   }
   return `<g ${ attrs }>${ parts.join('') }</g>`;
@@ -152,11 +152,11 @@ function actorSvg(cx: number, topY: number): string {
 
 /** Mise en page sans indices de description (export autonome). */
 function withoutHints(layout: Layout): Layout {
-  const strip = <T extends { descriptionHint?: string; linkHint?: string }>(
+  const strip = <T extends { descriptionHint?: string; referenceHint?: string }>(
     shape: T): T => {
     const copy = { ...shape };
     delete copy.descriptionHint;
-    delete copy.linkHint; // le lien est une information de l'hôte
+    delete copy.referenceHint; // la référence est une information de l'hôte
     return copy;
   };
   return {
@@ -232,9 +232,9 @@ export function renderSvg(
     + `.us-title{font-weight:600;font-size:${ FONT_SIZE + 2 }px;`
     + `fill:${ palette.text };}`
     + `.us-lifeline{stroke:${ palette.border };stroke-dasharray:4 4;}`
-    + `.us-link-bg{fill:${ palette.surface };stroke:${ palette.accent };`
+    + `.us-reference-bg{fill:${ palette.surface };stroke:${ palette.accent };`
     + 'stroke-width:1;}'
-    + `.us-link-glyph rect{fill:none;stroke:${ palette.accent };`
+    + `.us-reference-glyph rect{fill:none;stroke:${ palette.accent };`
     + 'stroke-width:1.2;}'
     + `.us-activation{fill:${ palette.surface };stroke:${ palette.text };`
     + 'stroke-width:1;}'
@@ -413,8 +413,8 @@ export function renderSvg(
         if (baseY === layout.headerY) {
           parts.push(descDot(column.descriptionHint,
             column.cx + column.boxW / 2 - 1, baseY + actorExtra + 1));
-          if (column.linkHint !== undefined) {
-            parts.push(linkMark(column.linkHint,
+          if (column.referenceHint !== undefined) {
+            parts.push(referenceMark(column.referenceHint,
               column.cx - column.boxW / 2 + 1, baseY + actorExtra + 1));
           }
         }

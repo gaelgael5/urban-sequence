@@ -144,12 +144,27 @@ def _normalize_extend(extend: dict | None) -> dict:
     return items
 
 
+def _diagram_extend(extend: dict | None) -> dict:
+    """Entrée d'annexe du diagramme entier (``diagram``) — même
+    traitement que ``normalizeExtend`` côté TypeScript."""
+    if not isinstance(extend, dict):
+        return {}
+    diagram = extend.get("diagram")
+    if diagram is None:
+        return {}
+    if isinstance(diagram, dict):
+        return dict(diagram)
+    return {"value": diagram}
+
+
 def parse(mermaid: str, extend: dict | None = None) -> dict:
     """Lit un ``sequenceDiagram`` Mermaid → modèle du contrat.
 
-    Rend ``{"autonumber", "participants", "items"}`` — la même forme
-    que ``getModel()`` côté TypeScript. Lève ``UrbanSequenceError``
-    avec ``code`` ``NOT_SEQUENCE`` ou ``PARSE_ERROR`` (et ``line``).
+    Rend ``{"autonumber", "participants", "items", "extend"}`` — la
+    même forme que ``getModel()`` côté TypeScript (``extend`` : entrée
+    d'annexe du diagramme entier, ses documents par exemple). Lève
+    ``UrbanSequenceError`` avec ``code`` ``NOT_SEQUENCE`` ou
+    ``PARSE_ERROR`` (et ``line``).
     """
 
     if mermaid.strip() == "":
@@ -448,4 +463,5 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
         "autonumber": autonumber,
         "participants": participants,
         "items": items,
+        "extend": _diagram_extend(extend),
     }

@@ -39,8 +39,8 @@ const NUMBER_R = 9;
 export interface ColumnLayout {
   id: string;
   descriptionHint?: string;
-  /** Texte du marqueur de lien (annexe : link). */
-  linkHint?: string;
+  /** Texte du marqueur de référence (annexe : reference). */
+  referenceHint?: string;
   type: 'participant' | 'actor';
   /** Nom de l'icône de l'hôte dessinée au-dessus (annexe : icon). */
   icon?: string;
@@ -54,8 +54,8 @@ export interface MessageShape {
   kind: 'message';
   id: string;
   descriptionHint?: string;
-  /** Texte du marqueur de lien (annexe : link). */
-  linkHint?: string;
+  /** Texte du marqueur de référence (annexe : reference). */
+  referenceHint?: string;
   lines: string[];
   number: number | null;
   fromX: number;
@@ -138,21 +138,25 @@ interface Fonts {
   bold: string;
 }
 
-/** Début de la description d'un item (annexe), en texte brut, pour
- * le repère au survol. */
-/** Texte du marqueur de lien (clé d'annexe `link`) : son libellé, sinon
- * sa référence ; rien si le lien est absent ou mal formé. */
-function linkOf(item: { extend: Record<string, unknown> }): string | undefined {
-  const link = item.extend['link'] as { ref?: unknown; label?: unknown }
-    | null | undefined;
-  if (link === null || typeof link !== 'object'
-    || typeof link.ref !== 'string' || link.ref.trim() === '') {
+/** Texte du marqueur de référence (clé d'annexe `reference`) : son
+ * nom, sinon sa clé, suivi du type s'il est donné ; rien si la
+ * référence est absente ou mal formée (clé vide). */
+function referenceOf(item: { extend: Record<string, unknown> }):
+  string | undefined {
+  const reference = item.extend['reference'] as
+    { cle?: unknown; type?: unknown; nom?: unknown } | null | undefined;
+  if (reference === null || typeof reference !== 'object'
+    || typeof reference.cle !== 'string' || reference.cle.trim() === '') {
     return undefined;
   }
-  return typeof link.label === 'string' && link.label.trim() !== ''
-    ? link.label.trim() : link.ref.trim();
+  const name = typeof reference.nom === 'string' && reference.nom.trim() !== ''
+    ? reference.nom.trim() : reference.cle.trim();
+  return typeof reference.type === 'string' && reference.type.trim() !== ''
+    ? `${ name } (${ reference.type.trim() })` : name;
 }
 
+/** Début de la description d'un item (annexe), en texte brut, pour
+ * le repère au survol. */
 function hintOf(item: { extend: Record<string, unknown> }):
 string | undefined {
   const description = item.extend['description'];
@@ -204,7 +208,7 @@ export function layoutDiagram(
     return {
       id: participant.id,
       descriptionHint: hintOf(participant),
-      linkHint: linkOf(participant),
+      referenceHint: referenceOf(participant),
       type: participant.type,
       ...(typeof icon === 'string' && options.iconNames?.has(icon)
         ? { icon } : {}),
@@ -430,7 +434,7 @@ export function layoutDiagram(
             kind: 'message',
             id: row.item.id,
             descriptionHint: hintOf(row.item),
-            linkHint: linkOf(row.item),
+            referenceHint: referenceOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],
@@ -449,7 +453,7 @@ export function layoutDiagram(
             kind: 'message',
             id: row.item.id,
             descriptionHint: hintOf(row.item),
-            linkHint: linkOf(row.item),
+            referenceHint: referenceOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],

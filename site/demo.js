@@ -11,24 +11,35 @@
  */
 
 /** Sérialisation YAML minimale de l'annexe (objet du contrat) :
- * descriptions en blocs littéraux, autres valeurs en JSON (sous-
- * ensemble de YAML). */
+ * textes sur plusieurs lignes en blocs littéraux, autres valeurs en
+ * JSON (sous-ensemble de YAML). Ordre : version, diagram, items, puis
+ * les autres clés racine de l'hôte. */
 function extendToYaml(extend) {
-  const lines = [ 'version: ' + (extend.version ?? 1), 'items:' ];
-  const items = extend.items ?? {};
-  for (const [ id, entry ] of Object.entries(items)) {
-    lines.push('  ' + id + ':');
+  const entryLines = (entry, indent) => {
+    const lines = [];
     for (const [ key, value ] of Object.entries(entry)) {
       if (typeof value === 'string' && value.includes('\n')) {
-        lines.push('    ' + key + ': |');
+        lines.push(indent + key + ': |');
         for (const row of value.replace(/\n$/, '').split('\n')) {
-          lines.push('      ' + row);
+          lines.push(indent + '  ' + row);
         }
       } else {
-        lines.push('    ' + key + ': ' + JSON.stringify(value));
+        lines.push(indent + key + ': ' + JSON.stringify(value));
       }
     }
+    return lines;
+  };
+  const lines = [ 'version: ' + (extend.version ?? 1) ];
+  if (extend.diagram !== undefined) {
+    lines.push('diagram:', ...entryLines(extend.diagram, '  '));
   }
+  lines.push('items:');
+  for (const [ id, entry ] of Object.entries(extend.items ?? {})) {
+    lines.push('  ' + id + ':', ...entryLines(entry, '    '));
+  }
+  const rest = Object.fromEntries(Object.entries(extend)
+    .filter(([ key ]) => ![ 'version', 'diagram', 'items' ].includes(key)));
+  lines.push(...entryLines(rest, ''));
   return lines.join('\n') + '\n';
 }
 
@@ -107,8 +118,13 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const EMPTY = 'Sélectionnez un élément du diagramme pour afficher '
+  + 'ses propriétés.';
+
 function createPropertyGrid(root) {
-  let current = null; // { id, signature }
+  let current = null; // { id, signature } ou { diagram: true }
+  let builtin = false; // fenêtre intégrée du composant active
+  let committing = false; // modification venue de la grille elle-même
   let apply = null;
   let fields = []; // { control, sync(item) } — valeurs à resynchroniser
   let fieldCount = 0;
@@ -172,29 +188,40 @@ function createPropertyGrid(root) {
     };
     const fixed = (label, value) =>
       row(label, el('code', { className: 'grille-fixe' }, value));
-    // lien vers un objet de l'hôte (clé d'annexe `link`) : c'est ainsi
-    // que la grille d'Ossie relie un message ou un participant à la carto
-    const linkFields = () => {
-      const refInput = el('input', { type: 'text', disabled: readOnly,
-        placeholder: 'ex. flux/FLX-COMMANDE' });
-      const labelInput = el('input', { type: 'text', disabled: readOnly });
-      const read = (it) => it.extend?.link ?? {};
-      refInput.value = read(item).ref ?? '';
-      labelInput.value = read(item).label ?? '';
-      const commitLink = () => {
-        const ref = refInput.value.trim();
-        const label = labelInput.value.trim();
-        commit({ extend: { link: ref === ''
-          ? null : (label === '' ? { ref } : { ref, label }) } });
+    // référence vers un objet de l'hôte (clé d'annexe `reference`,
+    // mêmes champs qu'urban-bpmn / urban-dmn) : c'est ainsi que la
+    // grille d'Ossie relie un message ou un participant à la carto
+    const referenceFields = () => {
+      const inputs = {
+        cle: el('input', { type: 'text', disabled: readOnly,
+          placeholder: 'ex. FLX-COMMANDE' }),
+        type: el('input', { type: 'text', disabled: readOnly,
+          placeholder: 'ex. flux' }),
+        nom: el('input', { type: 'text', disabled: readOnly })
       };
-      refInput.addEventListener('change', commitLink);
-      labelInput.addEventListener('change', commitLink);
-      row('Lien (réf.)', refInput);
-      row('Lien (libellé)', labelInput);
-      fields.push({ control: refInput,
-        sync: (it) => { refInput.value = read(it).ref ?? ''; } });
-      fields.push({ control: labelInput,
-        sync: (it) => { labelInput.value = read(it).label ?? ''; } });
+      const read = (it) => it.extend?.reference ?? {};
+      const sync = (it) => {
+        for (const [ key, input ] of Object.entries(inputs)) {
+          if (!input.contains(document.activeElement)) {
+            input.value = read(it)[key] ?? '';
+          }
+        }
+      };
+      sync(item);
+      const commitReference = () => {
+        const cle = inputs.cle.value.trim();
+        const type = inputs.type.value.trim();
+        const nom = inputs.nom.value.trim();
+        commit({ extend: { reference: cle === ''
+          ? null : (nom === '' ? { cle, type } : { cle, type, nom }) } });
+      };
+      for (const input of Object.values(inputs)) {
+        input.addEventListener('change', commitReference);
+      }
+      row('Référence (clé)', inputs.cle);
+      row('Référence (type)', inputs.type);
+      row('Référence (nom)', inputs.nom);
+      fields.push({ control: inputs.cle, sync });
     };
     const participantOptions = participants.map((participant) =>
       [ participant.id, participant.label + ' (' + participant.id + ')' ]);
@@ -207,7 +234,7 @@ function createPropertyGrid(root) {
       // icône : clé de l'annexe, jamais le Mermaid
       choice('Icône', ICON_CHOICES, (it) => it.extend?.icon ?? '',
         (icon) => ({ extend: { icon: icon === '' ? null : icon } }));
-      linkFields();
+      referenceFields();
     } else if (item.kind === 'message') {
       if (item.number !== null) {
         fixed('N° (auto)', String(item.number));
@@ -218,7 +245,7 @@ function createPropertyGrid(root) {
         (it) => it.to, (to) => ({ to }));
       choice('Flèche', ARROWS, (it) => it.arrow, (arrow) => ({ arrow }));
       text('Libellé', (it) => it.label, (label) => ({ label }));
-      linkFields();
+      referenceFields();
     } else if (item.kind === 'note') {
       choice('Position', NOTE_POSITIONS,
         (it) => it.position, (position) => ({ position }));
@@ -268,7 +295,82 @@ function createPropertyGrid(root) {
       rows, error);
   };
 
-  const selectedItem = (editor) => (current === null
+  /** Rien n'est sélectionné : propriétés du diagramme entier, ici
+   * ses documents attachés (annexe `diagram.documents`), écrits par
+   * updateDiagram — c'est le chemin de la grille d'Ossie. */
+  const buildDiagram = (editor) => {
+    const readOnly = editor.readonly;
+    current = { diagram: true };
+    fields = [];
+    const error = el('div', { className: 'grille-erreur' });
+    const list = el('div', { className: 'grille-documents' });
+
+    const collect = () => [ ...list.querySelectorAll('.grille-document') ]
+      .map((line) => {
+        const [ type, cle, nom ] = [ ...line.querySelectorAll('input') ]
+          .map((input) => input.value.trim());
+        return nom === '' ? { type, cle } : { type, cle, nom };
+      })
+      .filter((doc) => doc.cle !== '' || doc.type !== '');
+    const commit = () => {
+      error.textContent = '';
+      const documents = collect();
+      committing = true; // la grille montre déjà ce qu'elle écrit
+      try {
+        editor.updateDiagram({ extend: {
+          documents: documents.length === 0 ? null : documents } });
+      } catch (failure) {
+        error.textContent = '[' + (failure.code ?? 'erreur') + '] '
+          + failure.message;
+      } finally {
+        committing = false;
+      }
+    };
+    const addLine = (doc = {}) => {
+      const input = (key, label, placeholder) => {
+        const control = el('input', { type: 'text', disabled: readOnly,
+          placeholder, value: doc[key] ?? '' });
+        control.setAttribute('aria-label', label);
+        control.addEventListener('change', commit);
+        return control;
+      };
+      const line = el('div', { className: 'grille-document' },
+        input('type', 'Type du document', 'type (ex. contrat)'),
+        input('cle', 'Clé ou adresse du document', 'clé ou adresse'),
+        input('nom', 'Nom du document', 'nom (facultatif)'));
+      if (!readOnly) {
+        const remove = el('button', { type: 'button',
+          title: 'Retirer ce document' }, '×');
+        remove.setAttribute('aria-label', 'Retirer ce document');
+        remove.addEventListener('click', () => {
+          line.remove();
+          commit();
+        });
+        line.append(remove);
+      }
+      list.append(line);
+      return line;
+    };
+    for (const doc of editor.getModel().extend.documents ?? []) {
+      addLine(doc);
+    }
+    const children = [
+      el('div', { className: 'grille-titre' }, 'Diagramme'),
+      el('p', { className: 'grille-vide' }, EMPTY),
+      el('div', { className: 'grille-sous-titre' }, 'Documents attachés'),
+      list
+    ];
+    if (!readOnly) {
+      const add = el('button', { type: 'button',
+        className: 'grille-ajouter' }, '+ Ajouter un document');
+      add.addEventListener('click',
+        () => addLine().querySelector('input').focus());
+      children.push(add);
+    }
+    root.replaceChildren(...children, error);
+  };
+
+  const selectedItem = (editor) => (current === null || current.diagram
     ? null
     : editor.getSelection().find((item) => item.id === current.id)
       ?? null);
@@ -287,15 +389,14 @@ function createPropertyGrid(root) {
     }
   };
 
-  const EMPTY = 'Sélectionnez un élément du diagramme pour afficher '
-    + 'ses propriétés.';
-  message(EMPTY);
+  message('Chargement…');
 
   return {
     show(items, applyFn, editor) {
       apply = applyFn;
+      builtin = false;
       if (items.length === 0) {
-        message(EMPTY);
+        buildDiagram(editor);
       } else if (items.length > 1) {
         message(items.length + ' éléments sélectionnés ('
           + items.map((item) => item.id).join(', ')
@@ -310,9 +411,17 @@ function createPropertyGrid(root) {
       if (current === null) {
         return;
       }
+      if (current.diagram) {
+        // reconstruite (annulation, autre écrivain…), sauf si la
+        // modification vient d'elle ou pendant une saisie
+        if (!committing && !root.contains(document.activeElement)) {
+          buildDiagram(editor);
+        }
+        return;
+      }
       const item = selectedItem(editor);
       if (item === null) {
-        message(EMPTY);
+        buildDiagram(editor);
       } else if (signature(item, editor.getModel().participants)
         !== current.signature) {
         build(item, editor);
@@ -320,7 +429,14 @@ function createPropertyGrid(root) {
         refreshValues(editor);
       }
     },
+    /** Après un chargement (setSource) : rien n'est sélectionné. */
+    reload(editor) {
+      if (!builtin) {
+        buildDiagram(editor);
+      }
+    },
     showBuiltin() {
+      builtin = true;
       message('Fenêtre intégrée du composant active : les propriétés '
         + 's’affichent sur le dessin.');
     }
@@ -447,6 +563,13 @@ export async function wire(mod, { fixturesBase }) {
     messages.appendChild(line);
   });
 
+  // après un chargement (setSource, import), la grille montre le
+  // diagramme : rien n'est sélectionné (posé plus bas avec la grille)
+  let onLoaded = () => {};
+  const loaded = () => {
+    onLoaded();
+    refresh();
+  };
   const refresh = (source) => {
     const data = source ?? editor.getSource();
     mermaidPanel.textContent = data.mermaid;
@@ -480,7 +603,7 @@ export async function wire(mod, { fixturesBase }) {
     } catch (error) {
       messages.textContent = String(error);
     }
-    refresh();
+    loaded();
   };
 
   for (const button of document.querySelectorAll('[data-exemple]')) {
@@ -504,7 +627,7 @@ export async function wire(mod, { fixturesBase }) {
     const reader = new FileReader();
     reader.onload = () => {
       editor.setSource({ mermaid: String(reader.result) });
-      refresh();
+      loaded();
     };
     reader.readAsText(file);
     localInput.value = '';
@@ -562,7 +685,7 @@ export async function wire(mod, { fixturesBase }) {
         line.textContent = warning.message;
         importWarnings.appendChild(line);
       }
-      refresh();
+      loaded();
     } catch (error) {
       importWarnings.textContent =
         '[' + (error.code ?? 'erreur') + '] ' + error.message;
@@ -693,6 +816,7 @@ export async function wire(mod, { fixturesBase }) {
   // intégrée » montre l'autre chemin : un hôte sans grille.
   const builtinToggle = document.getElementById('fenetre-integree');
   const grid = createPropertyGrid(document.getElementById('grille'));
+  onLoaded = () => grid.reload(editor);
   editor.addEventListener('urban-sequence-select', (event) => {
     if (builtinToggle.checked) {
       grid.showBuiltin();
@@ -763,7 +887,7 @@ export async function wire(mod, { fixturesBase }) {
       }
       // la police change : recharger pour re-mesurer la mise en page
       editor.setSource(editor.getSource());
-      refresh();
+      loaded();
       for (const other of document.querySelectorAll('[data-theme]')) {
         other.classList.toggle('actif', other === button);
       }

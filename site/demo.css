@@ -259,6 +259,61 @@ main {
   gap: 4px 12px;
 }
 
+/* Documents du diagramme (rien n'est sélectionné) */
+.grille-sous-titre {
+  margin: 12px 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.grille-documents {
+  display: grid;
+  gap: 6px;
+}
+
+.grille-document {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.grille-document input {
+  min-width: 0;
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.grille-document button,
+.grille-ajouter {
+  font: inherit;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.grille-ajouter {
+  margin-top: 8px;
+}
+
+@media (max-width: 520px) {
+  .grille-document {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .grille-document button {
+    justify-self: start;
+  }
+}
+
 .grille-erreur {
   margin-top: 8px;
   color: #7a1f1f;
