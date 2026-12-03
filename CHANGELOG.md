@@ -99,6 +99,25 @@ Déplacer un participant (contrat :
   notes et blocs inchangés ; même place, hors du dessin ou Échap :
   rien ; annulable ; pas en lecture seule.
 
+Compatibilité Mermaid 11 (contrat : `import_export.mermaid`,
+`exportMermaid({ withIds, withTypes })` — ajouts compatibles) :
+
+- version annoncée : **Mermaid 11**, vérifiée par un test qui fait
+  lire chaque fixture exportée par Mermaid 11.17.2 (dépendance de test
+  seulement, le composant ne l'embarque pas) ;
+- un `;` dans un texte (Mermaid le refuse) s'écrit `#59;` ; les codes
+  numériques `#nn;` sont décodés dans le modèle, dans les deux
+  parseurs (TypeScript et Python, parité vérifiée) ; un texte chargé
+  tel quel reste réécrit sans perte, `exportMermaid()` rend toujours un
+  texte valide ;
+- `exportMermaid({ withTypes: true })` : une icône nommée comme un
+  type de participant Mermaid 11 (`database`, `queue`, `collections`,
+  `boundary`, `control`, `entity`) s'exporte en
+  `participant A@{ "type" : … }` ; la syntaxe est relue et conservée
+  par les deux parseurs ; l'import PlantUML écrit aussi ses `;` en
+  `#59;` ;
+- démonstration : « .mmd sans ids » exporte avec les types.
+
 Double-clic sur une étiquette (contrat : `comportements.texte.double_clic`,
 ajout compatible) :
 
@@ -112,9 +131,7 @@ ajout compatible) :
   lui) ; les messages gardent l'identifiant ;
 - la modification passe par `update` : événement de changement,
   annuler / rétablir, fenêtre de propriétés à jour ;
-- `;` et `#` sont écrits tels quels (le parseur les relit à
-  l'identique) ; leur compatibilité avec Mermaid.js relève du ticket
-  « Export Mermaid : version compatible ».
+- un `;` saisi s'écrit `#59;` (voir « Compatibilité Mermaid 11 »).
 
 Annuler / rétablir (contrat : `undo()`, `redo()`, `canUndo`,
 `canRedo`, `undoDepth` / attribut `undo-depth`, événement

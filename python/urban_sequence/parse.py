@@ -47,8 +47,10 @@ _ID_COMMENT_RE = re.compile(r"^(\s*)%%\s*@(\S+)\s*$")
 _END_RE = re.compile(r"^\s*end\s*$")
 _BOX_RE = re.compile(r"^\s*box(\s|$)", re.IGNORECASE)
 _AUTONUMBER_RE = re.compile(r"^(\s*)autonumber(?:\s+(\d+)(?:\s+(\d+))?)?\s*$")
+# configuration Mermaid 11 facultative après l'alias (aligné sur
+# parse.ts) : participant A@{ "type" : "database" } as Nom
 _PARTICIPANT_RE = re.compile(
-    r"^(\s*)(participant|actor)\s+(.+?)(?:\s+as\s+(.+?))?\s*$")
+    r"^(\s*)(participant|actor)\s+(.+?)(@\{[^}]*\})?(?:\s+as\s+(.+?))?\s*$")
 # [^\r]* : aligné sur parse.ts — en JS « . » ne matche pas \r, un
 # fichier CRLF classe donc ses messages et notes comme un fichier LF
 _NOTE_RE = re.compile(
@@ -77,6 +79,20 @@ _ARROW_KIND = {
 }
 
 _ID_PREFIX = {"message": "m", "note": "n", "block": "b"}
+
+
+_ENTITY_RE = re.compile(r"#(\d{1,7});")
+
+
+def _decode_entities(text: str) -> str:
+    """Décode les codes numériques Mermaid (``#59;`` → ``;``), comme
+    le parseur TypeScript (src/model/text.ts)."""
+
+    def replace(match: re.Match) -> str:
+        code = int(match.group(1))
+        return chr(code) if 0 < code <= 0x10FFFF else match.group(0)
+
+    return _ENTITY_RE.sub(replace, text)
 
 
 def _fnv1a(text: str) -> int:
@@ -229,7 +245,7 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
                     line_no)
             branch = {
                 "keyword": keyword,
-                "label": match.group(3) or "",
+                "label": _decode_entities(match.group(3) or ""),
                 "children": [],
             }
             top["node"]["branches"].append(branch)
@@ -242,7 +258,7 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
             node_id = take_id("block", line_no, raw)
             branch = {
                 "keyword": match.group(2),
-                "label": match.group(3) or "",
+                "label": _decode_entities(match.group(3) or ""),
                 "children": [],
             }
             node = {
@@ -281,7 +297,9 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
             current().append({
                 "kind": "participant",
                 "alias": match.group(3),
-                "label": match.group(4) or match.group(3),
+                "label": (_decode_entities(match.group(5))
+                          if match.group(5) is not None
+                          else match.group(3)),
                 "type": "actor" if match.group(2) == "actor"
                 else "participant",
             })
@@ -302,7 +320,7 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
                 "position": position,
                 "participants": [part.strip()
                                  for part in match.group(4).split(",")],
-                "text": match.group(5),
+                "text": _decode_entities(match.group(5)),
             })
             continue
 
@@ -316,7 +334,7 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
                 "from": match.group(3),
                 "to": match.group(6),
                 "arrow": _ARROW_KIND[match.group(4)],
-                "label": match.group(7),
+                "label": _decode_entities(match.group(7)),
             })
             continue
 

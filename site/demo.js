@@ -512,7 +512,8 @@ export async function wire(mod, { fixturesBase }) {
   document.getElementById('export-sans-ids')
     .addEventListener('click', () => {
       download(currentName + '-sans-ids.mmd',
-        editor.exportMermaid({ withIds: false }), 'text/plain');
+        editor.exportMermaid({ withIds: false, withTypes: true }),
+        'text/plain');
     });
   const importPanel = document.getElementById('panneau-import');
   const importWarnings =

@@ -28,6 +28,7 @@ import { fromPlantUml } from '../convert/fromPlantUml.ts';
 import { plantUmlOfModel } from '../convert/toPlantUml.ts';
 import { svgOfModel } from '../convert/toSvg.ts';
 import {
+  MERMAID_PARTICIPANT_TYPES,
   SequenceDocument,
   type InsertPlace,
   type RenderModel,
@@ -2330,11 +2331,23 @@ export class UrbanSequenceElement extends HTMLElement {
 
   /** → le Mermaid courant (contrat : exportMermaid) ;
    * `withIds: false` retire les commentaires « %% @id ». */
-  exportMermaid(options: { withIds?: boolean } = {}): string {
+  exportMermaid(options: { withIds?: boolean; withTypes?: boolean } = {})
+    : string {
     if (this.#doc === null) {
       return this.#rawMermaid;
     }
-    return this.#doc.exportMermaid(options.withIds ?? true);
+    // withTypes : une icône dont le nom est un type de participant de
+    // Mermaid 11 (database, queue…) s'exporte en @{ "type" : … }
+    const types = new Map<string, string>();
+    if (options.withTypes) {
+      for (const participant of this.#doc.getModel().participants) {
+        const icon = String(participant.extend?.icon ?? '').toLowerCase();
+        if (MERMAID_PARTICIPANT_TYPES.has(icon)) {
+          types.set(participant.id, icon);
+        }
+      }
+    }
+    return this.#doc.exportMermaid(options.withIds ?? true, { types });
   }
 
   /** Active, règle ou retire la numérotation automatique (contrat :

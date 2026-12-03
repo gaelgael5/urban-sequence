@@ -121,6 +121,22 @@ d'erreur, formats stockés, délégués) est **figée** dans
 ce qui n'y figure pas est interne. Les libellés et messages d'erreur
 ne font pas partie du contrat : un hôte s'appuie sur les codes.
 
+## Compatibilité Mermaid
+
+Le texte stocké et `exportMermaid()` visent **Mermaid 11** (vérifié en
+test avec Mermaid 11.17.2, qui n'est qu'une dépendance de test : le
+composant ne l'embarque pas).
+
+- Un `;` dans un libellé s'écrit `#59;` (Mermaid refuse un `;` brut) ;
+  les codes numériques Mermaid (`#59;`, `#9829;`…) sont décodés dans
+  le modèle. Un texte chargé tel quel reste réécrit sans perte ;
+  `exportMermaid()` rend toujours un texte valide.
+- `exportMermaid({ withTypes: true })` traduit une icône dont le nom
+  est un type de participant Mermaid 11 (`database`, `queue`,
+  `collections`, `boundary`, `control`, `entity`) en
+  `participant A@{ "type" : "database" }` ; les autres icônes restent
+  dans l'annexe. Cette syntaxe est relue et conservée.
+
 ## Export SVG
 
 `await element.exportSvg()` rend un SVG autonome du diagramme

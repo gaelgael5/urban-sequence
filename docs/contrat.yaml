@@ -126,7 +126,7 @@ methodes:
   # import / export (voir import_export)
   "importMermaid(text)": "→ { warnings } — charge un Mermaid venu d'un autre outil, attribue les identifiants manquants"
   "importPlantUml(text)": "→ { warnings } — convertit un diagramme de séquence PlantUML en Mermaid, puis le charge"
-  "exportMermaid({ withIds })": "→ string — withIds=false retire les commentaires %% @id (défaut true)"
+  "exportMermaid({ withIds, withTypes })": "→ string, lisible par Mermaid 11 — withIds=false retire les commentaires %% @id (défaut true) ; withTypes=true écrit @{ \"type\" : … } pour les participants dont l'icône porte le nom d'un type Mermaid 11 (database, queue, collections, boundary, control, entity ; défaut false)"
   "exportPlantUml()": "→ string — @startuml … @enduml"
   "exportSvg()": "→ Promise<string> — SVG autonome (styles intégrés), lisible hors du composant"
   "setAutonumber(value)": "false | true | { start, step }"
@@ -237,6 +237,7 @@ import_export:
   principe: le Mermaid reste le seul format stocké ; PlantUML et SVG sont des conversions
   fonctions_pures: "les conversions sont aussi exportées par le module, sans élément : fromPlantUml(text), toPlantUml(mermaid), toSvg(mermaid)"
   import_mermaid: "tolérant : les constructions non éditables sont conservées telles quelles (lignes inconnues)"
+  mermaid: "version compatible : Mermaid 11 (vérifiée en test avec 11.17.2) ; un « ; » dans un texte est écrit #59; (Mermaid le refuse brut), les codes numériques #nn; sont décodés dans le modèle ; la configuration participant A@{ … } est lue et conservée ; un texte chargé tel quel est réécrit sans perte, exportMermaid rend toujours un texte valide"
   import_plantuml:
     couvert: "participant / actor / boundary / control / entity / database (→ participant ou actor), messages -> --> ->> -x, alt / else / opt / loop / par / critical / break / group, note left / right / over, autonumber, titre"
     non_couvert: "chaque construction non convertie produit un avertissement (ligne, motif), jamais une perte silencieuse"

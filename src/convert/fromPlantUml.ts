@@ -22,6 +22,7 @@
  */
 
 import { UrbanSequenceError } from '../errors.ts';
+import { encodeText } from '../model/text.ts';
 
 export interface PlantUmlWarning {
   code: 'PLANTUML_UNSUPPORTED';
@@ -116,6 +117,12 @@ export function unescapePlantUml(text: string): string {
   return out;
 }
 
+/** Texte PlantUML → texte Mermaid 11 : échappement défait, « ; »
+ * écrit `#59;`. */
+function mermaidText(text: string): string {
+  return encodeText(unescapePlantUml(text));
+}
+
 function unquote(name: string): string {
   return name.startsWith('"') && name.endsWith('"')
     ? name.slice(1, -1)
@@ -193,7 +200,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
     if (noteBlock !== null) {
       if (/^end\s*[hr]?note$/i.test(trimmed)) {
         out.push(`${ indent() }${ noteBlock.header }: `
-          + noteBlock.lines.map(unescapePlantUml).join('<br/>'));
+          + noteBlock.lines.map(mermaidText).join('<br/>'));
         noteBlock = null;
       } else {
         noteBlock.lines.push(trimmed);
@@ -255,7 +262,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
 
     const title = trimmed.match(/^title\s+(.+)$/i);
     if (title !== null) {
-      out.push(`${ indent() }title ${ unescapePlantUml(title[1]) }`);
+      out.push(`${ indent() }title ${ mermaidText(title[1]) }`);
       continue;
     }
 
@@ -294,7 +301,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       }
       aliasByName.set(display, alias);
       aliasByName.set(unquote(declaration[2]), alias);
-      display = unescapePlantUml(display);
+      display = mermaidText(display);
       knownAliases.add(alias);
       sequenceSignals++;
       out.push(`${ indent() }${ mermaidKeyword } ${ alias }`
@@ -307,7 +314,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       const target = resolve(noteOne[2].trim());
       sequenceSignals++;
       out.push(`${ indent() }Note ${ noteOne[1].toLowerCase() } of `
-        + `${ target }: ${ unescapePlantUml(noteOne[3]) }`);
+        + `${ target }: ${ mermaidText(noteOne[3]) }`);
       continue;
     }
     const noteOver = trimmed.match(NOTE_OVER_RE);
@@ -316,7 +323,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
         .map((part) => resolve(part.trim())).join(',');
       sequenceSignals++;
       out.push(`${ indent() }Note over ${ targets }: `
-        + unescapePlantUml(noteOver[2]));
+        + mermaidText(noteOver[2]));
       continue;
     }
     const noteBlockStart = trimmed.match(NOTE_BLOCK_RE);
@@ -347,7 +354,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
     }
 
     if (/^else\b/i.test(trimmed) || /^option\b/i.test(trimmed)) {
-      const label = unescapePlantUml(
+      const label = mermaidText(
         trimmed.replace(/^(else|option)\s*/i, ''));
       const top = stack[stack.length - 1];
       if (top === undefined) {
@@ -369,7 +376,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
     const block = trimmed.match(BLOCK_RE);
     if (block !== null) {
       const keyword = block[1].toLowerCase();
-      const label = unescapePlantUml(block[2] ?? '');
+      const label = mermaidText(block[2] ?? '');
       // group → critical : le libellé est conservé (rect n'en a pas)
       const mermaidKeyword = keyword === 'group' ? 'critical' : keyword;
       out.push(`${ indent() }${ mermaidKeyword }`
@@ -394,7 +401,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
         }
         sequenceSignals++;
         out.push(`${ indent() }${ from }${ arrow.arrow }${ to }: `
-          + unescapePlantUml(message[5] ?? ''));
+          + mermaidText(message[5] ?? ''));
         continue;
       }
     }

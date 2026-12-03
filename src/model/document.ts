@@ -11,6 +11,7 @@
  * est rendu tel quel.
  */
 
+import { encodeText } from './text.ts';
 import type {
   ArrowKind,
   Autonumber,
@@ -38,6 +39,7 @@ import type {
   ParticipantNode,
   ParseSuccess
 } from './parse.ts';
+import { parseSequence } from './parse.ts';
 
 const ARROW_KIND: Record<ArrowToken, ArrowKind> = {
   '->': 'solid',
@@ -95,6 +97,12 @@ export interface RenderModel {
 
 /** Champs modifiables par update(id, patch) — contrat : « modifie un
  * item (champs du modèle et/ou extend) ». */
+/** Types de participants de Mermaid 11 (`participant A@{ "type" : … }`),
+ * cible de l'export avec types (exportMermaid({ withTypes })). */
+export const MERMAID_PARTICIPANT_TYPES: ReadonlySet<string> = new Set([
+  'boundary', 'control', 'entity', 'database', 'collections', 'queue'
+]);
+
 /** Position d'insertion hors contrat (geste de tracé d'un message) :
  * avant un élément, ou à la fin d'une branche de bloc (branche vide). */
 export interface InsertPlace {
@@ -217,14 +225,66 @@ export class SequenceDocument {
   /** Le Mermaid courant, avec ou sans les commentaires « %% @id »
    * (contrat : exportMermaid — withIds=false pour coller le
    * diagramme dans un outil tiers). */
-  exportMermaid(withIds = true): string {
-    const text = this.write();
+  /** Mermaid à exporter, lisible par Mermaid 11 (version annoncée) :
+   * un libellé contenant « ; » est réécrit (`#59;`) ; `types` (alias →
+   * type Mermaid 11) écrit `@{ "type" : … }` sur ces participants
+   * (déclarés au besoin). Le document courant n'est pas modifié. */
+  exportMermaid(withIds = true,
+    options: { types?: ReadonlyMap<string, string> } = {}): string {
+    let text = this.write();
+    const parsed = parseSequence(text);
+    if (parsed.ok) {
+      const copy = new SequenceDocument(parsed, this.getExtend());
+      if (copy.#prepareForMermaid(options.types ?? new Map())) {
+        text = copy.write();
+      }
+    }
     if (withIds) {
       return text;
     }
     return text.split('\n')
       .filter((line) => !ID_COMMENT_RE.test(line))
       .join('\n');
+  }
+
+  /** Marque à réécrire ce que Mermaid 11 refuserait (« ; » dans un
+   * texte) et pose les types de participants ; rend true si quelque
+   * chose change. */
+  #prepareForMermaid(types: ReadonlyMap<string, string>): boolean {
+    let changed = false;
+    this.#walk(this.#nodes, (node) => {
+      if ((node.kind === 'message' || node.kind === 'participant')
+        && node.label.includes(';')) {
+        node.dirty = true;
+        changed = true;
+      } else if (node.kind === 'note' && node.text.includes(';')) {
+        node.dirty = true;
+        changed = true;
+      } else if (node.kind === 'block') {
+        for (const branch of node.branches) {
+          if (branch.label.includes(';')) {
+            branch.dirty = true;
+            changed = true;
+          }
+        }
+      }
+    });
+    for (const [ id, type ] of types) {
+      if (!this.getModel().participants.some((p) => p.id === id)) {
+        continue;
+      }
+      this.declareParticipant(id);
+      const node = this.#index.get(id);
+      if (node !== undefined && node.kind === 'participant') {
+        node.config = `@{ "type" : "${ type }" }`;
+        node.dirty = true;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.#modified = true;
+    }
+    return changed;
   }
 
   #emitIdTag(idTag: IdTag, indent: string, out: string[]): void {
@@ -250,17 +310,19 @@ export class SequenceDocument {
           break;
         case 'participant':
           out.push(node.dirty
-            ? `${ node.indent }${ node.keyword } ${ node.alias } as `
-              + node.label
+            ? `${ node.indent }${ node.keyword } ${ node.alias }`
+              + `${ node.config ?? '' }`
+              + (node.label === node.alias && node.config !== undefined
+                ? '' : ` as ${ encodeText(node.label) }`)
             : node.raw);
           break;
         case 'message':
           this.#emitIdTag(node.idTag, node.indent, out);
           out.push(node.full === true
             ? `${ node.indent }${ node.from }${ node.arrow }`
-              + `${ node.activation }${ node.to }: ${ node.label }`
+              + `${ node.activation }${ node.to }: ${ encodeText(node.label) }`
             : node.dirty
-              ? `${ node.leftRaw }: ${ node.label }`
+              ? `${ node.leftRaw }: ${ encodeText(node.label) }`
               : node.raw);
           break;
         case 'note': {
@@ -270,9 +332,9 @@ export class SequenceDocument {
             : `${ node.position } of`;
           out.push(node.full === true
             ? `${ node.indent }Note ${ position } `
-              + `${ node.participants.join(',') }: ${ node.text }`
+              + `${ node.participants.join(',') }: ${ encodeText(node.text) }`
             : node.dirty
-              ? `${ node.leftRaw }: ${ node.text }`
+              ? `${ node.leftRaw }: ${ encodeText(node.text) }`
               : node.raw);
           break;
         }
@@ -281,7 +343,7 @@ export class SequenceDocument {
           for (const branch of node.branches) {
             out.push(branch.dirty
               ? `${ branch.indent }${ branch.keyword }`
-                + (branch.label === '' ? '' : ` ${ branch.label }`)
+                + (branch.label === '' ? '' : ` ${ encodeText(branch.label) }`)
               : branch.headerRaw);
             this.#emitNodes(branch.children, out);
           }
@@ -952,7 +1014,7 @@ export class SequenceDocument {
       branches: [ {
         keyword: type as BlockNode['type'],
         headerRaw: `${ indent }${ type }`
-          + (label === '' ? '' : ` ${ label }`),
+          + (label === '' ? '' : ` ${ encodeText(label) }`),
         indent,
         label,
         dirty: false,
@@ -998,7 +1060,7 @@ export class SequenceDocument {
     node.branches.push({
       keyword,
       headerRaw: `${ indent }${ keyword }`
-        + (label === '' ? '' : ` ${ label }`),
+        + (label === '' ? '' : ` ${ encodeText(label) }`),
       indent,
       label,
       dirty: false,
@@ -1065,7 +1127,7 @@ export class SequenceDocument {
     const node: ParticipantNode = {
       kind: 'participant',
       raw: `${ indent }${ keyword } ${ alias }`
-        + (label === alias ? '' : ` as ${ label }`),
+        + (label === alias ? '' : ` as ${ encodeText(label) }`),
       indent,
       keyword,
       alias,
@@ -1278,7 +1340,7 @@ export class SequenceDocument {
       + options.to;
     const node: MessageNode = {
       kind: 'message',
-      raw: `${ leftRaw }: ${ label }`,
+      raw: `${ leftRaw }: ${ encodeText(label) }`,
       leftRaw,
       indent,
       idTag: { raw: null, id, regenerated: false },
@@ -1332,7 +1394,7 @@ export class SequenceDocument {
       + options.participants.join(',');
     const node: NoteNode = {
       kind: 'note',
-      raw: `${ leftRaw }: ${ text }`,
+      raw: `${ leftRaw }: ${ encodeText(text) }`,
       leftRaw,
       indent,
       idTag: { raw: null, id, regenerated: false },
