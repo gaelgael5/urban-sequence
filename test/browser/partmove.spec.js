@@ -167,4 +167,37 @@ describe('déplacer un participant', () => {
     dragBox('C', between('A', 'B'));
     expect(order()).toEqual([ 'A', 'B', 'C' ]);
   });
+
+  it('Ctrl (ou Cmd) + glisser l’étiquette : déplace le participant', async () => {
+    await load(ABC);
+    for (const modifier of [ 'ctrlKey', 'metaKey' ]) {
+      const c = centre('C');
+      const x = modifier === 'ctrlKey'
+        ? between('A', 'B') : centre('A').x - 40;
+      const send = (target, type, px) => target.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, composed: true,
+          cancelable: true, clientX: px, clientY: c.y, pointerId: 6,
+          isPrimary: true, button: 0, [modifier]: true }));
+      send(box('C'), 'pointerdown', c.x);
+      send(svg(), 'pointermove', c.x - 10);
+      send(svg(), 'pointermove', x);
+      send(svg(), 'pointerup', x);
+    }
+    expect(order()).toEqual([ 'C', 'A', 'B' ]);
+  });
+
+  it('Ctrl + clic sans glisser : ajoute à la sélection, sans déplacer', async () => {
+    await load(ABC);
+    element.select([ 'A' ]);
+    const c = centre('B');
+    const init = { bubbles: true, composed: true, cancelable: true,
+      clientX: c.x, clientY: c.y, pointerId: 6, isPrimary: true,
+      button: 0, ctrlKey: true };
+    box('B').dispatchEvent(new PointerEvent('pointerdown', init));
+    box('B').dispatchEvent(new PointerEvent('pointerup', init));
+    box('B').dispatchEvent(new MouseEvent('click', init));
+    expect(order()).toEqual([ 'A', 'B', 'C' ]);
+    expect(element.getSelection().map((i) => i.id)).toEqual([ 'A', 'B' ]);
+  });
 });
+

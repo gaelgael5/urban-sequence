@@ -2711,12 +2711,16 @@ export class UrbanSequenceElement extends HTMLElement {
       const onBox = hit !== null
         && target.closest('g[data-item-id]') !== null;
       const last = this.#lastBoxClick;
-      if (hit !== null && onBox && !this.readonly && last !== null
-        && last.id === hit && Date.now() - last.at < DOUBLE_PRESS_MS
-        && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 8) {
-        // second appui d'un double-clic sur la boîte : maintenu et
-        // glissé, il déplace le participant ; relâché, c'est un
-        // double-clic (édition du nom)
+      const withModifier = event.ctrlKey || event.metaKey;
+      const secondPress = last !== null && last.id === hit
+        && Date.now() - last.at < DOUBLE_PRESS_MS
+        && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 8;
+      if (hit !== null && onBox && !this.readonly
+        && (withModifier || secondPress)) {
+        // Ctrl/Cmd + appui sur l'étiquette, ou second appui d'un
+        // double-clic, maintenu et glissé : déplace le participant.
+        // Relâché sans glisser : Ctrl/Cmd + clic garde son sens
+        // (ajout à la sélection), le double-clic édite le nom
         this.#lastBoxClick = null;
         this.#partMove = {
           id: hit, pointerId: event.pointerId, x: event.clientX,
@@ -3023,9 +3027,10 @@ export class UrbanSequenceElement extends HTMLElement {
       HTMLElement | null)?.focus();
   }
 
-  /** Déplacement d'un participant (double-clic maintenu sur sa boîte,
-   * puis glissement horizontal) : un repère vertical montre sa future
-   * place ; au relâchement, il la prend. Échap ou même place : rien. */
+  /** Déplacement d'un participant (Ctrl/Cmd + appui sur son
+   * étiquette, ou double-clic maintenu, puis glissement horizontal) :
+   * un repère vertical montre sa future place ; au relâchement, il la
+   * prend. Échap ou même place : rien. */
   #onPartMovePointer(event: React.PointerEvent<HTMLDivElement>,
     zone: HTMLElement): void {
     const move = this.#partMove as PartMoveState;
