@@ -15,6 +15,19 @@ export const SELECT_EVENT = 'urban-sequence-select';
 /** Événement d'historique : canUndo / canRedo ont changé. */
 export const HISTORY_EVENT = 'urban-sequence-history';
 
+/** Événement de zoom : le niveau ou le mode a changé. */
+export const ZOOM_EVENT = 'urban-sequence-zoom';
+
+/** Mode de zoom : niveau choisi, ou ajusté (tient au redimensionnement). */
+export type ZoomMode = 'fixed' | 'fit-width' | 'fit-all';
+
+/** detail de l'événement `urban-sequence-zoom`. */
+export interface ZoomDetail {
+  /** 1 = 100 %. */
+  zoom: number;
+  mode: ZoomMode;
+}
+
 /** Types de flèche Mermaid d'un message. */
 export type ArrowKind =
   | 'solid'

@@ -561,6 +561,26 @@ export async function wire(mod, { fixturesBase }) {
     }
   });
 
+  // Zoom (contrat : zoom, urban-sequence-zoom) : la démo retient le
+  // dernier choix dans le navigateur ; le composant ne mémorise rien.
+  const ZOOM_KEY = 'urban-sequence-demo:zoom';
+  try {
+    const saved = localStorage.getItem(ZOOM_KEY);
+    if (saved) {
+      editor.setAttribute('zoom', saved);
+    }
+  } catch {
+    // stockage indisponible : zoom par défaut
+  }
+  editor.addEventListener('urban-sequence-zoom', (event) => {
+    try {
+      localStorage.setItem(ZOOM_KEY, event.detail.mode === 'fixed'
+        ? String(event.detail.zoom) : event.detail.mode);
+    } catch {
+      // stockage indisponible : sans mémoire
+    }
+  });
+
   // Espace entre participants (contrat : participantGap).
   const gapInput = document.getElementById('espace-participants');
   gapInput.addEventListener('input', () => {

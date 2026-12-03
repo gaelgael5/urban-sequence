@@ -223,9 +223,12 @@ describe('barre « Encadrer » hors du dessin (toolbox="none")', () => {
       .toBe(svgTop);
   });
 
-  it('en lecture seule : pas de barre d’édition', async () => {
+  it('en lecture seule : la barre ne garde que le zoom', async () => {
     await load(HUIT);
     element.readonly = true;
-    await until(() => !element.shadowRoot.querySelector('.us-editbar'));
+    await until(() => !element.shadowRoot.querySelector('.us-wrap-bar'));
+    expect(element.shadowRoot.querySelector('.us-editbar .us-zoom'))
+      .not.toBeNull();
+    expect(element.shadowRoot.querySelector('.us-toolbox')).toBeNull();
   });
 });

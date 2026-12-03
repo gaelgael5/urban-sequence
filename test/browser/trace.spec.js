@@ -153,7 +153,7 @@ describe('tracer un message', () => {
 
   it('lecture seule : aucun geste, aucune flèche provisoire', async () => {
     element.readonly = true;
-    await until(() => !root().querySelector('.us-editbar'));
+    await until(() => !root().querySelector('.us-wrap-bar'));
     const before = element.getSource().mermaid;
     const box = headerOf('C').getBoundingClientRect();
     pointer(headerOf('C'), 'pointerdown', box.left + 5, box.top + 5);

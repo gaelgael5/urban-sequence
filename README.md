@@ -87,6 +87,12 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
 - **Double-clic sur une étiquette** (message, nom d'un participant,
   note, condition d'un bloc) : le libellé s'édite sur place ; Entrée
   ou clic ailleurs valide, Échap annule.
+- **Zoom** : boutons −, niveau, +, ajuster, tout afficher dans la
+  barre du composant ; Ctrl/Cmd + molette ou pincement autour du
+  pointeur ; Ctrl/Cmd + `+` / `-` / `0`. L'hôte fixe le zoom au
+  chargement (`zoom="fit-width"`, `zoom="1.5"`…), le pilote par
+  `zoomIn()`, `zoomOut()`, `zoomTo(niveau)`, `fit(mode)` et peut
+  retenir le choix grâce à `urban-sequence-zoom`.
 - **Annuler / rétablir** : Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z ou Ctrl+Y quand
   le dessin a le focus, ou les boutons ↶ ↷ de la barre d'édition. Un
   hôte avec sa propre boîte à outils (`toolbox="none"`) appelle

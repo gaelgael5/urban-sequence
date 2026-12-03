@@ -133,7 +133,10 @@ function actorSvg(cx: number, topY: number): string {
 export function renderSvg(
   layout: Layout,
   palette: Palette,
-  selected: ReadonlySet<string> = new Set()
+  selected: ReadonlySet<string> = new Set(),
+  /** Échelle d'affichage (zoom) : taille du SVG, pas ses coordonnées
+   * (viewBox inchangée) — 1 pour un export. */
+  scale = 1
 ): string {
   const out: string[] = [];
   const groupAttrs = (id: string) =>
@@ -151,8 +154,8 @@ export function renderSvg(
     - layout.columns[0].boxH;
 
   out.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${ layout.width }" `
-    + `height="${ layout.height }" `
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${ layout.width * scale }" `
+    + `height="${ layout.height * scale }" `
     + `viewBox="0 0 ${ layout.width } ${ layout.height }" `
     + `font-family="${ esc(palette.fontFamily) }" `
     + `font-size="${ FONT_SIZE }">`);

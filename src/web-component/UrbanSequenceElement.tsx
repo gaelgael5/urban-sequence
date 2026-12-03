@@ -1,12 +1,15 @@
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 
 import {
   CHANGE_EVENT,
   HISTORY_EVENT,
+  ZOOM_EVENT,
   SELECT_EVENT,
   type ArrowKind,
   type HistoryDetail,
+  type ZoomMode,
   type Item,
   type Participant,
   type SelectDetail,
@@ -55,6 +58,11 @@ const APPLY_DELAY_MS = 200;
  * précédente prolonge la même action d'historique. */
 const SOURCE_BURST_MS = 1500;
 
+/** Zoom : bornes et paliers (contrat : comportements.zoom). */
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 4;
+const ZOOM_LEVELS = [ 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4 ];
+
 /** Profondeur d'historique par défaut (contrat : undoDepth). */
 const DEFAULT_UNDO_DEPTH = 100;
 
@@ -102,6 +110,8 @@ interface LabelEditView {
   top: number;
   width: number;
   height: number;
+  /** Taille du texte, qui suit le zoom. */
+  fontSize: number;
 }
 
 /** Libellé en cours d'édition : l'élément, et la branche d'un bloc. */
@@ -409,6 +419,27 @@ g[data-item-id="__us-trace__"] {
   border-radius: 4px;
   background: var(--urban-sequence-surface, #ffffff);
   color: var(--urban-sequence-text, #13232e);
+}
+.us-zoom {
+  display: flex;
+  gap: 2px;
+  order: 99;
+  margin-left: auto;
+}
+.us-zoom button {
+  font: inherit;
+  font-size: 12px;
+  min-width: 26px;
+  padding: 3px 6px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-zoom button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .us-history {
   display: flex;
@@ -767,6 +798,34 @@ function Toolbox(props: {
   );
 }
 
+/** Commandes de zoom de la barre du composant : − , niveau (clic :
+ * 100 %), +, ajuster à la largeur, tout afficher. */
+function ZoomControls(props: {
+  zoom: number;
+  onZoom: (action: 'in' | 'out' | 'reset' | 'fit-width' | 'fit-all')
+    => void;
+}) {
+  const button = (action: Parameters<typeof props.onZoom>[0], text: string,
+    label: string, disabled = false) => (
+    <button type="button" aria-label={label} title={label}
+      disabled={disabled}
+      onClick={(event) => {
+        event.stopPropagation();
+        props.onZoom(action);
+      }}>{text}</button>
+  );
+  return (
+    <div className="us-zoom" aria-label="Zoom">
+      {button('out', '−', 'Réduire (Ctrl −)', props.zoom <= ZOOM_MIN + 1e-6)}
+      {button('reset', `${ Math.round(props.zoom * 100) } %`,
+        'Revenir à 100 % (Ctrl 0)')}
+      {button('in', '+', 'Agrandir (Ctrl +)', props.zoom >= ZOOM_MAX - 1e-6)}
+      {button('fit-width', '↔', 'Ajuster à la largeur')}
+      {button('fit-all', '⤢', 'Tout afficher')}
+    </div>
+  );
+}
+
 /** Champ de saisie posé sur une étiquette (double-clic) : Entrée
  * valide, Échap annule, quitter le champ valide. */
 function LabelEditor(props: {
@@ -778,7 +837,8 @@ function LabelEditor(props: {
   const done = React.useRef(false);
   const ref = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => {
-    ref.current?.focus();
+    // sans défilement : le champ reste là où l'on a double-cliqué
+    ref.current?.focus({ preventScroll: true });
     ref.current?.select();
   }, []);
   const finish = (commit: boolean) => {
@@ -792,11 +852,11 @@ function LabelEditor(props: {
       props.onCancel();
     }
   };
-  const { left, top, width, height } = props.view;
+  const { left, top, width, height, fontSize } = props.view;
   return (
     <input ref={ref} className="us-label-editor" value={value}
       aria-label="Libellé"
-      style={{ left, top, width, height }}
+      style={{ left, top, width, height, fontSize }}
       onChange={(event) => setValue(event.target.value)}
       onClick={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
@@ -1186,6 +1246,9 @@ function View(props: {
   onRedo: () => void;
   /** Abscisse (zone) du repère de déplacement d'un participant. */
   partMoveX: number | null;
+  zoom: number;
+  onZoom: (action: 'in' | 'out' | 'reset' | 'fit-width' | 'fit-all')
+    => void;
   /** Édition d'un libellé sur le dessin (double-clic). */
   labelEdit: LabelEditView | null;
   onLabelCommit: (value: string) => void;
@@ -1252,12 +1315,13 @@ function View(props: {
     return (
       <div className="urban-sequence-diagram-wrap" tabIndex={0}
         onKeyDown={props.onDiagramKeyDown}>
-        {!props.readOnly && (
-          // barre d'édition dans le flux, présente dès que le diagramme
-          // est modifiable (toolbox="none" compris) : elle ne recouvre
-          // jamais le dessin, ne défile pas avec lui, et son espace est
-          // réservé (la sélection ne fait pas sauter le dessin)
+        {(
+          // barre du composant dans le flux, toujours présente : zoom
+          // (lecture seule comprise) et, si modifiable (toolbox="none"
+          // compris), édition. Elle ne recouvre jamais le dessin, ne
+          // défile pas avec lui, et son espace est réservé
           <div className="us-editbar">
+            <ZoomControls zoom={props.zoom} onZoom={props.onZoom} />
             {props.toolbox !== null && (
               <div className="us-history" aria-label="Historique">
                 <button type="button" disabled={!props.history.canUndo}
@@ -1276,9 +1340,9 @@ function View(props: {
               />
             )}
             {insertHint}
-            {wrapBar ?? (
+            {!props.readOnly && (wrapBar ?? (
               <WrapBar count={0} canWrap={false} onWrap={props.onWrap} />
-            )}
+            ))}
           </div>
         )}
         {props.sourceError !== null
@@ -1382,7 +1446,7 @@ const measure = createMeasurer();
  */
 export class UrbanSequenceElement extends HTMLElement {
   static readonly observedAttributes = [
-    'view', 'readonly', 'toolbox', 'undo-depth', 'participant-gap'
+    'view', 'readonly', 'toolbox', 'undo-depth', 'participant-gap', 'zoom'
   ];
 
   #container: HTMLDivElement;
@@ -1432,6 +1496,11 @@ export class UrbanSequenceElement extends HTMLElement {
   #restoring = false;
   /** Libellé en cours d'édition sur le dessin (double-clic). */
   #labelEdit: LabelEditState | null = null;
+  /** Zoom (contrat : zoom) : échelle d'affichage et mode (ajusté à la
+   * largeur / à tout, tant que l'utilisateur ne choisit pas un niveau). */
+  #scale = 1;
+  #zoomMode: ZoomMode = 'fixed';
+  #resizeObserver: ResizeObserver | null = null;
   /** Dernier clic simple sur la boîte d'un participant : un second
    * appui maintenu juste après (double-clic) le déplace. */
   #lastBoxClick: { id: string; at: number; x: number; y: number } | null
@@ -1458,13 +1527,37 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#container = document.createElement('div');
     this.#container.className = 'urban-sequence-container';
     shadow.appendChild(this.#container);
+    // Ctrl/Cmd + molette (et pincement) : zoom autour du pointeur ; la
+    // molette seule fait défiler (écouteur non passif pour l'empêcher)
+    this.#container.addEventListener('wheel', (event) => {
+      if ((event.ctrlKey || event.metaKey) && this.#doc !== null
+        && (event.target as Element).closest('.urban-sequence-scroll')
+          !== null) {
+        event.preventDefault();
+        const unit = event.deltaMode === 1 ? 16 : 1;
+        this.#setScale(this.#scale * Math.exp(-event.deltaY * unit * 0.0015),
+          { clientX: event.clientX, clientY: event.clientY });
+      }
+    }, { passive: false });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.#resizeObserver = new ResizeObserver(() => {
+        if (this.#zoomMode !== 'fixed') {
+          this.fit(this.#zoomMode);
+        }
+      });
+    }
   }
 
   connectedCallback(): void {
     if (!this.#root) {
       this.#root = createRoot(this.#container);
     }
+    this.#resizeObserver?.observe(this);
     this.#render();
+  }
+
+  disconnectedCallback(): void {
+    this.#resizeObserver?.unobserve(this);
   }
 
   attributeChangedCallback(
@@ -1473,6 +1566,10 @@ export class UrbanSequenceElement extends HTMLElement {
     newValue: string | null
   ): void {
     if (oldValue === newValue) {
+      return;
+    }
+    if (name === 'zoom') {
+      this.#applyZoomAttribute();
       return;
     }
     if (name === 'participant-gap') {
@@ -1526,7 +1623,8 @@ export class UrbanSequenceElement extends HTMLElement {
             || this.#doc.isDeclaredParticipant(windowItem.id))}
         textEditor={this.#delegates.textEditor}
         moveControls={this.#moveControls()}
-        moveHint={this.#moveHint}
+        moveHint={this.#moveHint === null
+          ? null : this.#moveHint * this.#scale}
         wrapBar={this.#wrapBar()}
         toolbox={this.#doc !== null && !this.readonly
           && this.toolbox === 'default'
@@ -1560,6 +1658,18 @@ export class UrbanSequenceElement extends HTMLElement {
         trace={this.#traceView}
         history={{ canUndo: this.canUndo, canRedo: this.canRedo }}
         partMoveX={this.#partMoveX}
+        zoom={this.#scale}
+        onZoom={(action) => {
+          if (action === 'in') {
+            this.zoomIn();
+          } else if (action === 'out') {
+            this.zoomOut();
+          } else if (action === 'reset') {
+            this.zoomTo(1);
+          } else {
+            this.fit(action);
+          }
+        }}
         labelEdit={this.#labelEdit === null ? null : this.#labelEdit.view}
         onLabelCommit={(value) => this.#commitLabel(value)}
         onLabelCancel={() => {
@@ -1736,6 +1846,110 @@ export class UrbanSequenceElement extends HTMLElement {
     return this.#redoStack.length > 0;
   }
 
+  // --------------------------------------------------------- zoom
+
+  /** Niveau de zoom courant (contrat : zoom ; 1 = 100 %). L'écriture
+   * accepte un nombre, « fit-width » ou « fit-all » (attribut zoom). */
+  get zoom(): number {
+    return this.#scale;
+  }
+
+  set zoom(value: number | 'fit-width' | 'fit-all') {
+    this.setAttribute('zoom', String(value));
+  }
+
+  /** Palier suivant (contrat : zoomIn). */
+  zoomIn(): void {
+    const next = ZOOM_LEVELS.find((level) => level > this.#scale + 1e-6);
+    this.#setScale(next ?? ZOOM_MAX);
+  }
+
+  /** Palier précédent (contrat : zoomOut). */
+  zoomOut(): void {
+    const previous = [ ...ZOOM_LEVELS ].reverse()
+      .find((level) => level < this.#scale - 1e-6);
+    this.#setScale(previous ?? ZOOM_MIN);
+  }
+
+  /** Niveau donné, borné à 25 %–400 % (contrat : zoomTo). */
+  zoomTo(level: number): void {
+    if (Number.isFinite(level) && level > 0) {
+      this.#setScale(level);
+    }
+  }
+
+  /** Ajuste le dessin à la largeur ou à toute la zone (contrat : fit) ;
+   * le mode tient au redimensionnement tant qu'aucun niveau n'est
+   * choisi. */
+  fit(mode: 'width' | 'all' | 'fit-width' | 'fit-all'): void {
+    const wanted: ZoomMode = mode === 'all' || mode === 'fit-all'
+      ? 'fit-all' : 'fit-width';
+    const layout = this.#lastLayout;
+    const scroller = this.shadowRoot
+      ?.querySelector('.urban-sequence-scroll') as HTMLElement | null;
+    this.#zoomMode = wanted;
+    if (layout === null || scroller === null
+      || scroller.clientWidth === 0) {
+      return; // appliqué au prochain dessin
+    }
+    const byWidth = (scroller.clientWidth - MOVE_GUTTER - 8) / layout.width;
+    const byHeight = (scroller.clientHeight - 8) / layout.height;
+    const scale = wanted === 'fit-all' ? Math.min(byWidth, byHeight) : byWidth;
+    this.#setScale(scale, undefined, wanted);
+  }
+
+  #applyZoomAttribute(): void {
+    const raw = (this.getAttribute('zoom') ?? '').trim();
+    if (raw === 'fit-width' || raw === 'fit-all') {
+      this.fit(raw);
+    } else if (raw !== '' && Number.isFinite(Number(raw))) {
+      this.zoomTo(Number(raw));
+    }
+  }
+
+  /** Change l'échelle ; `anchor` (point écran) reste sous le pointeur,
+   * sinon le centre de la zone visible. */
+  #setScale(value: number,
+    anchor?: { clientX: number; clientY: number },
+    mode: ZoomMode = 'fixed'): void {
+    const scale = Math.round(
+      Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value)) * 1000) / 1000;
+    this.#zoomMode = mode;
+    if (scale === this.#scale) {
+      return;
+    }
+    const scroller = this.shadowRoot
+      ?.querySelector('.urban-sequence-scroll') as HTMLElement | null;
+    const svgBefore = scroller?.querySelector('svg') ?? null;
+    let point: { x: number; y: number; clientX: number; clientY: number }
+      | null = null;
+    if (scroller !== null && svgBefore !== null) {
+      const view = scroller.getBoundingClientRect();
+      const clientX = anchor?.clientX ?? view.left + view.width / 2;
+      const clientY = anchor?.clientY ?? view.top + view.height / 2;
+      const origin = svgBefore.getBoundingClientRect();
+      point = {
+        x: (clientX - origin.left) / this.#scale,
+        y: (clientY - origin.top) / this.#scale,
+        clientX,
+        clientY
+      };
+    }
+    this.#scale = scale;
+    flushSync(() => this.#refreshDiagram(false));
+    const svgAfter = scroller?.querySelector('svg') ?? null;
+    if (scroller !== null && svgAfter !== null && point !== null) {
+      const origin = svgAfter.getBoundingClientRect();
+      scroller.scrollLeft += origin.left + point.x * scale - point.clientX;
+      scroller.scrollTop += origin.top + point.y * scale - point.clientY;
+    }
+    this.dispatchEvent(new CustomEvent(ZOOM_EVENT, {
+      detail: { zoom: scale, mode },
+      bubbles: true,
+      composed: true
+    }));
+  }
+
   /** Écart minimal entre deux participants voisins, bord à bord, en
    * px (contrat : participantGap, attribut participant-gap) ; défaut 42
    * ; valeur invalide → défaut. Les libellés longs élargissent
@@ -1805,7 +2019,7 @@ export class UrbanSequenceElement extends HTMLElement {
       : {
         kind: 'diagram',
         svg: renderSvg(this.#lastLayout, livePalette(),
-          new Set(this.#selection))
+          new Set(this.#selection), this.#scale)
       };
     this.#render();
   }
@@ -1852,8 +2066,8 @@ export class UrbanSequenceElement extends HTMLElement {
     return {
       // à gauche de l'élément, dans la marge réservée : le dessin est
       // décalé de MOVE_GUTTER dans la zone
-      x: Math.max(2, anchor.x + MOVE_GUTTER - 44),
-      y: Math.max(2, anchor.y - 9),
+      x: Math.max(2, anchor.x * this.#scale + MOVE_GUTTER - 44),
+      y: Math.max(2, anchor.y * this.#scale - 9),
       canUp: this.#doc.planMove(id, -1) !== null,
       canDown: this.#doc.planMove(id, 1) !== null
     };
@@ -2589,10 +2803,10 @@ export class UrbanSequenceElement extends HTMLElement {
     if (event.type === 'pointerup' && svg !== null) {
       const origin = svg.getBoundingClientRect();
       const hits = this.#lassoHits({
-        x1: client.x1 - origin.left,
-        y1: client.y1 - origin.top,
-        x2: client.x2 - origin.left,
-        y2: client.y2 - origin.top
+        x1: (client.x1 - origin.left) / this.#scale,
+        y1: (client.y1 - origin.top) / this.#scale,
+        x2: (client.x2 - origin.left) / this.#scale,
+        y2: (client.y2 - origin.top) / this.#scale
       });
       const ids = start.additive
         ? this.#inDocumentOrder([ ...this.#selection, ...hits ])
@@ -2626,8 +2840,8 @@ export class UrbanSequenceElement extends HTMLElement {
       return null;
     }
     const origin = svg.getBoundingClientRect();
-    const px = clientX - origin.left;
-    const py = clientY - origin.top;
+    const px = (clientX - origin.left) / this.#scale;
+    const py = (clientY - origin.top) / this.#scale;
     if (py < layout.lifelineTop || py > layout.footerY) {
       return null;
     }
@@ -2666,7 +2880,7 @@ export class UrbanSequenceElement extends HTMLElement {
     const box = zone.getBoundingClientRect();
     const dx = origin.left - box.left;
     const dy = origin.top - box.top;
-    const py = event.clientY - origin.top;
+    const py = (event.clientY - origin.top) / this.#scale;
     let rect: { x: number; y: number; w: number; h: number } | null = null;
     let value: string;
     let branch = 0;
@@ -2730,10 +2944,11 @@ export class UrbanSequenceElement extends HTMLElement {
       view: {
         key: `${ id }:${ branch }:${ Date.now() }`,
         value,
-        left: rect.x + dx,
-        top: rect.y + dy,
-        width: rect.w,
-        height: rect.h
+        left: rect.x * this.#scale + dx,
+        top: rect.y * this.#scale + dy,
+        width: rect.w * this.#scale,
+        height: rect.h * this.#scale,
+        fontSize: 13 * this.#scale
       }
     };
     this.#render();
@@ -2860,7 +3075,7 @@ export class UrbanSequenceElement extends HTMLElement {
       return null; // hors du dessin : pas de place
     }
     const dx = origin.left - zone.getBoundingClientRect().left;
-    const px = clientX - origin.left;
+    const px = (clientX - origin.left) / this.#scale;
     const others = layout.columns.filter((column) => column.id !== id);
     const index = others.filter((column) => column.cx < px).length;
     const before = others[index - 1];
@@ -2875,7 +3090,7 @@ export class UrbanSequenceElement extends HTMLElement {
     } else {
       x = (before.cx + before.boxW / 2 + after.cx - after.boxW / 2) / 2;
     }
-    return { index, x: x + dx };
+    return { index, x: x * this.#scale + dx };
   }
 
   #isParticipant(id: string): boolean {
@@ -2931,7 +3146,7 @@ export class UrbanSequenceElement extends HTMLElement {
     if (event.type === 'pointerup' && moved && svg !== null
       && layout !== null && this.#doc !== null && !this.readonly) {
       const origin = svg.getBoundingClientRect();
-      const target = this.#columnAt(event.clientX - origin.left, layout);
+      const target = this.#columnAt((event.clientX - origin.left) / this.#scale, layout);
       if (target !== null) {
         const id = this.#doc.insertMessage({
           from,
@@ -2939,7 +3154,7 @@ export class UrbanSequenceElement extends HTMLElement {
           label: 'message',
           arrow: 'solid-arrow',
           // la place affichée par l'écart au moment du relâchement
-          ...(place ?? this.#dropPlace(event.clientY - origin.top))
+          ...(place ?? this.#dropPlace((event.clientY - origin.top) / this.#scale))
         });
         this.#afterStructuralChange();
         const box = zone.getBoundingClientRect();
@@ -2999,7 +3214,7 @@ export class UrbanSequenceElement extends HTMLElement {
     // ordonnée ramenée au dessin SANS écart : dans l'écart, la place
     // ne bouge pas ; en dessous, on retire la hauteur de l'écart — la
     // place ne dépend pas de l'écart qu'elle ouvre (pas d'oscillation)
-    let py = trace.lastY - origin.top;
+    let py = (trace.lastY - origin.top) / this.#scale;
     const shownPhantom = this.#traceLayout?.messages
       .find((shape) => shape.id === PHANTOM_ID);
     if (this.#traceLayout !== null && shownPhantom !== undefined) {
@@ -3025,7 +3240,7 @@ export class UrbanSequenceElement extends HTMLElement {
         this.#state = {
           kind: 'diagram',
           svg: renderSvg(this.#traceLayout, livePalette(),
-            new Set(this.#selection))
+            new Set(this.#selection), this.#scale)
         };
       }
     }
@@ -3034,17 +3249,17 @@ export class UrbanSequenceElement extends HTMLElement {
     const box = zone.getBoundingClientRect();
     const dx = origin.left - box.left;
     const from = layout.columns.find((column) => column.id === trace.from);
-    const target = this.#columnAt(trace.lastX - origin.left, layout);
+    const target = this.#columnAt((trace.lastX - origin.left) / this.#scale, layout);
     // la flèche provisoire suit le curseur, en face de lui ; l'écart
     // montre la place où le message atterrira
     const y = trace.lastY - box.top;
     this.#traceView = {
-      x1: (from?.cx ?? 0) + dx,
+      x1: (from?.cx ?? 0) * this.#scale + dx,
       x2: target !== null && target.id !== trace.from
-        ? target.cx + dx
+        ? target.cx * this.#scale + dx
         : trace.lastX - box.left,
       y,
-      targetX: target === null ? null : target.cx + dx
+      targetX: target === null ? null : target.cx * this.#scale + dx
     };
     if (this.#lassoFrame === 0) {
       this.#lassoFrame = requestAnimationFrame(() => {
@@ -3279,8 +3494,8 @@ export class UrbanSequenceElement extends HTMLElement {
       return null;
     }
     const origin = svg.getBoundingClientRect();
-    const px = clientX - origin.left;
-    const py = clientY - origin.top;
+    const px = (clientX - origin.left) / this.#scale;
+    const py = (clientY - origin.top) / this.#scale;
     const toRect = (x1: number, y1: number, x2: number, y2: number) =>
       Math.hypot(Math.max(x1 - px, 0, px - x2), Math.max(y1 - py, 0, py - y2));
     let best: string | null = null;
@@ -3466,6 +3681,20 @@ export class UrbanSequenceElement extends HTMLElement {
 
   #onDiagramKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
     const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey
+      && [ '+', '=', '-', '0' ].includes(event.key)
+      && (event.target as Element).closest('input, textarea, select')
+        === null) {
+      event.preventDefault(); // pas le zoom de la page
+      if (event.key === '0') {
+        this.zoomTo(1);
+      } else if (event.key === '-') {
+        this.zoomOut();
+      } else {
+        this.zoomIn();
+      }
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey
       && (key === 'z' || key === 'y')) {
       // un champ de saisie garde son annulation native
@@ -3695,6 +3924,10 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#doc = new SequenceDocument(parsed, extend);
     this.#refreshDiagram();
     this.#resetHistory(); // document (ré)ouvert : historique vide
+    if (this.#zoomMode !== 'fixed') {
+      const mode = this.#zoomMode;
+      requestAnimationFrame(() => this.fit(mode)); // après la mise en page
+    }
     this.#emitWarnings(parsed);
   }
 

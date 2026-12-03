@@ -6,6 +6,24 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Zoom (contrat : propriété / attribut `zoom`, méthodes `zoomIn()`,
+`zoomOut()`, `zoomTo(niveau)`, `fit(mode)`, événement
+`urban-sequence-zoom`, `comportements.zoom` — ajouts compatibles) :
+
+- commandes dans la barre du composant, hors du dessin : −, niveau
+  (clic = 100 %), +, ajuster à la largeur, tout afficher ; présentes
+  aussi en lecture seule ;
+- Ctrl/Cmd + molette et pincement zooment autour du pointeur (la
+  molette seule fait défiler) ; Ctrl/Cmd + `+`, `-`, `0` ;
+- de 25 % à 400 %, paliers 25, 50, 75, 100, 125, 150, 200, 300, 400 ;
+  le mode ajusté tient au redimensionnement tant qu'aucun niveau
+  n'est choisi ;
+- clic au plus près, lasso, tracé, déplacement de participant,
+  double-clic (le champ suit le zoom) marchent à tous les niveaux ;
+- le zoom ne touche ni au Mermaid ni à l'annexe, n'émet pas de
+  changement ; vignette et exports à 100 % ;
+- démonstration : le zoom est retenu dans l'espace de travail.
+
 Espace entre les participants (contrat : propriété `participantGap`,
 attribut `participant-gap`, ajout compatible) :
 
