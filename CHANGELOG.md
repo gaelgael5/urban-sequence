@@ -4,9 +4,9 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
-## Non publié
+## 1.0.0 — 2026-12-03
 
-**Rupture du contrat** (version majeure à la publication) — la clé
+**Rupture du contrat** (d'où la version majeure) — la clé
 d'annexe `link { ref, label? }`, publiée en 0.2.0 et encore utilisée
 par aucun hôte, est remplacée par `reference { cle, type, nom? }`,
 alignée sur urban-bpmn et urban-dmn :
