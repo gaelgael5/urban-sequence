@@ -528,6 +528,10 @@ export async function wire(mod, { fixturesBase }) {
     if (!action) {
       return;
     }
+    if (action === 'undo' || action === 'redo') {
+      editor[action]();
+      return;
+    }
     const participants = editor.getModel().participants;
     try {
       if (action === 'participant') {
@@ -555,6 +559,15 @@ export async function wire(mod, { fixturesBase }) {
     } catch (error) {
       messages.textContent = String(error);
     }
+  });
+
+  // Historique (contrat : undo / redo, urban-sequence-history) : la
+  // boîte de l'hôte grise ses boutons selon canUndo / canRedo.
+  editor.addEventListener('urban-sequence-history', (event) => {
+    hostToolbar.querySelector('[data-hote="undo"]').disabled =
+      !event.detail.canUndo;
+    hostToolbar.querySelector('[data-hote="redo"]').disabled =
+      !event.detail.canRedo;
   });
 
   // Délégué textEditor factice : un éditeur différent de la zone de

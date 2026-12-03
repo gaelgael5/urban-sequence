@@ -3,8 +3,10 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import {
   CHANGE_EVENT,
+  HISTORY_EVENT,
   SELECT_EVENT,
   type ArrowKind,
+  type HistoryDetail,
   type Item,
   type Participant,
   type SelectDetail,
@@ -46,6 +48,13 @@ import { renderSvg } from '../render/svg.ts';
 
 /** Délai avant d'appliquer le texte tapé dans la vue source. */
 const APPLY_DELAY_MS = 200;
+
+/** Une frappe dans la vue source à moins de ce délai (ms) de la
+ * précédente prolonge la même action d'historique. */
+const SOURCE_BURST_MS = 1500;
+
+/** Profondeur d'historique par défaut (contrat : undoDepth). */
+const DEFAULT_UNDO_DEPTH = 100;
 
 /** Marge à gauche du dessin où se placent les boutons ▲ ▼ de
  * déplacement d'un bloc de premier niveau (les deux boutons côte à
@@ -342,6 +351,25 @@ g[data-item-id="__us-trace__"] {
   border-radius: 4px;
   background: var(--urban-sequence-surface, #ffffff);
   color: var(--urban-sequence-text, #13232e);
+}
+.us-history {
+  display: flex;
+  gap: 2px;
+}
+.us-history button {
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  padding: 3px 7px;
+  border: 1px solid var(--urban-sequence-border, #b9c7cc);
+  border-radius: 4px;
+  background: var(--urban-sequence-surface, #ffffff);
+  color: var(--urban-sequence-text, #13232e);
+  cursor: pointer;
+}
+.us-history button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 .us-toolbox {
   display: flex;
@@ -1047,6 +1075,9 @@ function View(props: {
   onDiagramPointer: (event: React.PointerEvent<HTMLDivElement>) => void;
   /** Tracé d'un message en cours (flèche provisoire). */
   trace: TraceView | null;
+  history: { canUndo: boolean; canRedo: boolean };
+  onUndo: () => void;
+  onRedo: () => void;
   onSourceChange: (value: string) => void;
   onDescription: (id: string, value: string) => void;
   onMove: (direction: -1 | 1) => void;
@@ -1114,6 +1145,16 @@ function View(props: {
           // jamais le dessin, ne défile pas avec lui, et son espace est
           // réservé (la sélection ne fait pas sauter le dessin)
           <div className="us-editbar">
+            {props.toolbox !== null && (
+              <div className="us-history" aria-label="Historique">
+                <button type="button" disabled={!props.history.canUndo}
+                  title="Annuler (Ctrl+Z)" aria-label="Annuler"
+                  onClick={props.onUndo}>↶</button>
+                <button type="button" disabled={!props.history.canRedo}
+                  title="Rétablir (Ctrl+Y)" aria-label="Rétablir"
+                  onClick={props.onRedo}>↷</button>
+              </div>
+            )}
             {props.toolbox !== null && (
               <Toolbox
                 canWrapSelection={props.toolbox.canWrapSelection}
@@ -1218,7 +1259,9 @@ const measure = createMeasurer();
  * propre composant).
  */
 export class UrbanSequenceElement extends HTMLElement {
-  static readonly observedAttributes = [ 'view', 'readonly', 'toolbox' ];
+  static readonly observedAttributes = [
+    'view', 'readonly', 'toolbox', 'undo-depth'
+  ];
 
   #container: HTMLDivElement;
   #root: Root | null = null;
@@ -1256,6 +1299,16 @@ export class UrbanSequenceElement extends HTMLElement {
   #suppressClick = false;
   /** Élément survolé (celui qu'un clic sélectionnerait). */
   #hoverId: string | null = null;
+  /** Historique (contrat : comportements.annulation) : états
+   * complets (Mermaid + annexe) avant chaque modification. */
+  #undoStack: SequenceSource[] = [];
+  #redoStack: SequenceSource[] = [];
+  /** État courant tel qu'enregistré (après la dernière modification). */
+  #snapshot: SequenceSource | null = null;
+  #lastOrigin: 'edit' | 'source' = 'edit';
+  #lastRecordAt = 0;
+  #restoring = false;
+  #historyEmitted = { canUndo: false, canRedo: false };
   /** Tracé d'un message en cours (appui sur un participant). */
   #trace: TraceState | null = null;
   #traceView: TraceView | null = null;
@@ -1290,6 +1343,13 @@ export class UrbanSequenceElement extends HTMLElement {
   ): void {
     if (oldValue === newValue) {
       return;
+    }
+    if (name === 'undo-depth') {
+      const excess = this.#undoStack.length - this.undoDepth;
+      if (excess > 0) {
+        this.#undoStack.splice(0, excess);
+        this.#emitHistory();
+      }
     }
     if (name === 'view' && this.view === 'diagram') {
       // retour au dessin : appliquer tout de suite le texte en cours
@@ -1363,6 +1423,9 @@ export class UrbanSequenceElement extends HTMLElement {
         }}
         lasso={this.#lassoView}
         trace={this.#traceView}
+        history={{ canUndo: this.canUndo, canRedo: this.canRedo }}
+        onUndo={() => this.undo()}
+        onRedo={() => this.redo()}
         onDiagramPointer={(event) => this.#onDiagramPointer(event)}
         onDiagramClick={(event) => this.#onDiagramClick(event)}
         onDiagramKeyDown={(event) => this.#onDiagramKeyDown(event)}
@@ -1393,15 +1456,153 @@ export class UrbanSequenceElement extends HTMLElement {
     }));
   }
 
-  #emitChange(): void {
+  #emitChange(origin: 'edit' | 'source' = 'edit'): void {
     if (this.#doc === null) {
       return;
     }
+    const source = this.#doc.getSource();
+    if (!this.#restoring) {
+      this.#record(source, origin);
+    }
     this.dispatchEvent(new CustomEvent(CHANGE_EVENT, {
-      detail: this.#doc.getSource(),
+      detail: source,
       bubbles: true,
       composed: true
     }));
+  }
+
+  // ---------------------------------------------------- historique
+
+  /** Enregistre une modification : l'état d'avant part dans la pile
+   * « annuler ». Une rafale de frappe dans la vue source compte pour
+   * une seule action. */
+  #record(next: SequenceSource, origin: 'edit' | 'source'): void {
+    const previous = this.#snapshot;
+    if (previous !== null && previous.mermaid === next.mermaid
+      && JSON.stringify(previous.extend) === JSON.stringify(next.extend)) {
+      return; // rien n'a changé
+    }
+    const now = Date.now();
+    const merge = origin === 'source' && this.#lastOrigin === 'source'
+      && now - this.#lastRecordAt < SOURCE_BURST_MS
+      && this.#undoStack.length > 0;
+    if (!merge && previous !== null) {
+      this.#undoStack.push(previous);
+      const excess = this.#undoStack.length - this.undoDepth;
+      if (excess > 0) {
+        this.#undoStack.splice(0, excess);
+      }
+    }
+    this.#redoStack = [];
+    this.#snapshot = next;
+    this.#lastOrigin = origin;
+    this.#lastRecordAt = now;
+    this.#emitHistory();
+  }
+
+  /** Nouveau document (setSource, import) : l'historique repart de
+   * zéro. */
+  #resetHistory(): void {
+    this.#undoStack = [];
+    this.#redoStack = [];
+    this.#snapshot = this.#doc === null ? null : this.#doc.getSource();
+    this.#lastOrigin = 'edit';
+    this.#emitHistory();
+  }
+
+  #emitHistory(): void {
+    const detail: HistoryDetail = {
+      canUndo: this.canUndo,
+      canRedo: this.canRedo
+    };
+    if (detail.canUndo === this.#historyEmitted.canUndo
+      && detail.canRedo === this.#historyEmitted.canRedo) {
+      return;
+    }
+    this.#historyEmitted = detail;
+    this.dispatchEvent(new CustomEvent(HISTORY_EVENT, {
+      detail: { ...detail },
+      bubbles: true,
+      composed: true
+    }));
+    this.#render();
+  }
+
+  /** Remet le diagramme dans un état enregistré, sans l'enregistrer. */
+  #restore(state: SequenceSource): void {
+    const parsed = parseSequence(state.mermaid);
+    if (!parsed.ok) {
+      return; // ne peut pas arriver : l'état a été écrit par le composant
+    }
+    this.#doc = new SequenceDocument(parsed, cloneExtend(state.extend));
+    this.#rawMermaid = state.mermaid;
+    this.#rawExtend = cloneExtend(state.extend);
+    this.#pendingSource = null;
+    this.#sourceError = null;
+    this.#selection = this.#selection
+      .filter((id) => this.#modelIds().has(id));
+    if (this.#propsWindow !== null
+      && !this.#modelIds().has(this.#propsWindow.id)) {
+      this.#propsWindow = null;
+    }
+    this.#snapshot = state;
+    this.#refreshDiagram();
+    this.#restoring = true;
+    try {
+      this.#emitChange();
+    } finally {
+      this.#restoring = false;
+    }
+    this.#emitHistory();
+  }
+
+  /** Annule la dernière modification (contrat : undo). */
+  undo(): void {
+    if (this.readonly) {
+      this.#guardWrite(); // READONLY
+    }
+    this.#flushApply();
+    const previous = this.#undoStack.pop();
+    if (previous === undefined || this.#snapshot === null) {
+      return;
+    }
+    this.#redoStack.push(this.#snapshot);
+    this.#restore(previous);
+  }
+
+  /** Rétablit la dernière modification annulée (contrat : redo). */
+  redo(): void {
+    if (this.readonly) {
+      this.#guardWrite(); // READONLY
+    }
+    const next = this.#redoStack.pop();
+    if (next === undefined || this.#snapshot === null) {
+      return;
+    }
+    this.#undoStack.push(this.#snapshot);
+    this.#restore(next);
+  }
+
+  /** Une annulation est possible (contrat : canUndo). */
+  get canUndo(): boolean {
+    return this.#undoStack.length > 0;
+  }
+
+  /** Un rétablissement est possible (contrat : canRedo). */
+  get canRedo(): boolean {
+    return this.#redoStack.length > 0;
+  }
+
+  /** Nombre d'actions annulables (contrat : undoDepth, attribut
+   * undo-depth) ; 0 = pas d'historique ; invalide → 100. */
+  get undoDepth(): number {
+    const raw = this.getAttribute('undo-depth');
+    const value = raw === null ? NaN : Number(raw);
+    return Number.isInteger(value) && value >= 0 ? value : DEFAULT_UNDO_DEPTH;
+  }
+
+  set undoDepth(value: number) {
+    this.setAttribute('undo-depth', String(value));
   }
 
   /** Avertissements d'un parse réussi + orphelins nouveaux. */
@@ -1647,6 +1848,7 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#refreshDiagram();
     this.#emitWarnings(parsed);
     this.#emitChange();
+    this.#resetHistory(); // autre document : l'historique repart de zéro
 
     const warnings: Array<{
       message: string; code?: string; line?: number;
@@ -2839,6 +3041,24 @@ export class UrbanSequenceElement extends HTMLElement {
   }
 
   #onDiagramKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey
+      && (key === 'z' || key === 'y')) {
+      // un champ de saisie garde son annulation native
+      if ((event.target as Element).closest(
+        'input, textarea, select, [contenteditable]') !== null) {
+        return;
+      }
+      event.preventDefault();
+      if (!this.readonly) {
+        if (key === 'y' || event.shiftKey) {
+          this.redo();
+        } else {
+          this.undo();
+        }
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       if (this.#pendingInsert !== null) {
@@ -2939,7 +3159,7 @@ export class UrbanSequenceElement extends HTMLElement {
       .filter((id) => this.#modelIds().has(id));
     this.#refreshDiagram();
     this.#emitWarnings(parsed);
-    this.#emitChange();
+    this.#emitChange('source');
   }
 
   // ------------------------------------------------------ contrat
@@ -3025,6 +3245,7 @@ export class UrbanSequenceElement extends HTMLElement {
         line: parsed.error.line
       };
       this.#render();
+      this.#resetHistory();
       this.#emitError({
         code: parsed.error.code,
         message: parsed.error.message,
@@ -3035,6 +3256,7 @@ export class UrbanSequenceElement extends HTMLElement {
 
     this.#doc = new SequenceDocument(parsed, extend);
     this.#refreshDiagram();
+    this.#resetHistory(); // document (ré)ouvert : historique vide
     this.#emitWarnings(parsed);
   }
 

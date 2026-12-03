@@ -6,6 +6,24 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Annuler / rétablir (contrat : `undo()`, `redo()`, `canUndo`,
+`canRedo`, `undoDepth` / attribut `undo-depth`, événement
+`urban-sequence-history`, `comportements.annulation` — ajouts
+compatibles) :
+
+- toute modification du diagramme faite dans l'éditeur s'annule et se
+  rétablit **à l'identique** (Mermaid et annexe) : dessin, boîte à
+  outils, fenêtre de propriétés, `apply`, méthodes d'édition, vue
+  source (une rafale de frappe = une action) ;
+- profondeur réglable (100 par défaut) ; `setSource`, `importMermaid`
+  et `importPlantUml` vident l'historique, enregistrer (`getSource`)
+  non ;
+- Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z, Ctrl+Y quand le dessin a le focus ;
+  boutons ↶ ↷ dans la barre d'édition ; refus `READONLY` en lecture
+  seule ;
+- démonstration : boutons Annuler / Rétablir dans la boîte à outils
+  de l'hôte, grisés selon `urban-sequence-history`.
+
 Correction — barre « Encadrer » (bug signalé dans Ossie-studio) :
 
 - avec `toolbox="none"`, la barre « Encadrer » flottait en haut à

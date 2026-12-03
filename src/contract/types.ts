@@ -12,6 +12,9 @@ export const CHANGE_EVENT = 'urban-sequence-change';
 /** Événement de sélection, annulable (l'hôte affiche alors sa propre fenêtre). */
 export const SELECT_EVENT = 'urban-sequence-select';
 
+/** Événement d'historique : canUndo / canRedo ont changé. */
+export const HISTORY_EVENT = 'urban-sequence-history';
+
 /** Types de flèche Mermaid d'un message. */
 export type ArrowKind =
   | 'solid'
@@ -104,6 +107,12 @@ export interface SequenceModel {
 export interface ChangeDetail {
   mermaid: string;
   extend: SequenceExtend;
+}
+
+/** detail de l'événement `urban-sequence-history`. */
+export interface HistoryDetail {
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 /** detail de l'événement `urban-sequence-select`. */

@@ -96,6 +96,9 @@ proprietes:
   readonly: { type: boolean, defaut: false }
   toolbox: { type: "default|none", defaut: default, role: "none masque la boîte à outils intégrée (l'hôte fournit la sienne)" }
   view: { type: "diagram|source", defaut: diagram, role: bascule dessin / texte Mermaid }
+  undoDepth: { type: int, defaut: 100, attribut: undo-depth, role: "nombre d'actions annulables (0 = pas d'historique)" }
+  canUndo: { type: boolean, lecture_seule: true, role: une annulation est possible }
+  canRedo: { type: boolean, lecture_seule: true, role: un rétablissement est possible }
 
 methodes:
   "setSource({ mermaid, extend })": "charge le diagramme et son annexe (extend facultatif)"
@@ -123,6 +126,9 @@ methodes:
   "exportPlantUml()": "→ string — @startuml … @enduml"
   "exportSvg()": "→ Promise<string> — SVG autonome (styles intégrés), lisible hors du composant"
   "setAutonumber(value)": "false | true | { start, step }"
+  # historique (voir comportements.annulation)
+  "undo()": "annule la dernière modification ; sans effet s'il n'y a rien à annuler"
+  "redo()": "rétablit la dernière modification annulée ; sans effet s'il n'y a rien à rétablir"
 
 evenements:
   urban-sequence-change:
@@ -136,6 +142,9 @@ evenements:
     preventDefault: la petite fenêtre de propriétés intégrée ne s'affiche pas — l'hôte affiche son propre composant (ex. property grid d'Ossie)
   urban-sequence-error:
     detail: { code: string, message: string, line: "int, facultatif", id: "string, facultatif" }
+  urban-sequence-history:
+    detail: { canUndo: boolean, canRedo: boolean }
+    moment: quand canUndo ou canRedo change (modification, annulation, rétablissement, document rechargé)
 
 delegues:
   textEditor:
@@ -171,6 +180,15 @@ comportements:
     ecart: "appui maintenu (ou glissement) : les éléments sous la place d'insertion s'écartent d'environ 1 cm, la flèche provisoire suit le curseur, à sa hauteur, et l'écart qui suit le pointeur montre la place où le message atterrira"
     disponibilite: quelle que soit la valeur de toolbox, jamais en readonly
     coexistence: un appui sur la boîte d'un participant ou à quelques pixels de sa ligne de vie (hors flèche, note ou bloc touchés) démarre un tracé ; ailleurs dans le vide, un lasso
+  annulation:
+    perimetre: "les modifications du diagramme faites dans l'éditeur (dessin, boîte à outils, fenêtre de propriétés, apply, méthodes d'édition, vue source) ; pas l'état de l'interface (sélection, vue, thème)"
+    exactitude: annuler rend le Mermaid et l'annexe d'avant à l'identique ; une nouvelle modification après une annulation vide le rétablissement
+    frappe: une rafale de frappe dans la vue source compte pour une seule action
+    profondeur: undoDepth dernières actions ; au-delà, les plus anciennes sont oubliées
+    remise_a_zero: "setSource, importMermaid et importPlantUml (autre document) ; lire getSource (enregistrer) ne vide pas l'historique"
+    clavier: "Ctrl/Cmd+Z annule, Ctrl/Cmd+Maj+Z ou Ctrl+Y rétablit, quand le dessin a le focus (un champ de saisie garde son annulation native)"
+    boutons: ↶ ↷ dans la barre d'édition avec la boîte à outils intégrée ; absents avec toolbox="none" et en readonly
+    readonly: undo() et redo() refusent avec READONLY
   deplacement:
     commandes: boutons ▲ ▼ près de l'élément sélectionné, flèches haut/bas du clavier
     blocs: au bord d'un bloc, l'élément en sort ou y entre ; une ligne de repère montre où il atterrira
