@@ -96,6 +96,7 @@ proprietes:
   readonly: { type: boolean, defaut: false }
   toolbox: { type: "default|none", defaut: default, role: "none masque la boîte à outils intégrée (l'hôte fournit la sienne)" }
   view: { type: "diagram|source", defaut: diagram, role: bascule dessin / texte Mermaid }
+  participantGap: { type: number, defaut: 42, attribut: participant-gap, role: "écart minimal en px entre deux boîtes de participants voisines (bord à bord) ; les libellés longs élargissent toujours l'espace ; invalide → 42" }
   undoDepth: { type: int, defaut: 100, attribut: undo-depth, role: "nombre d'actions annulables (0 = pas d'historique)" }
   canUndo: { type: boolean, lecture_seule: true, role: une annulation est possible }
   canRedo: { type: boolean, lecture_seule: true, role: un rétablissement est possible }

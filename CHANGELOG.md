@@ -6,6 +6,16 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Espace entre les participants (contrat : propriété `participantGap`,
+attribut `participant-gap`, ajout compatible) :
+
+- l'hôte règle l'écart minimal entre deux boîtes de participants
+  voisines (bord à bord, 42 px par défaut, dessin inchangé sans
+  réglage) ; les libellés longs, notes et blocs élargissent toujours
+  l'espace ; valeur invalide → 42 ; le dessin se recalcule aussitôt,
+  sélection gardée ;
+- démonstration : réglage dans les options d'intégration.
+
 Déplacer un participant (contrat :
 `comportements.deplacement.participant`, ajout compatible) :
 

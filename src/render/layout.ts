@@ -24,7 +24,6 @@ import {
 export const FONT_SIZE = 13;
 export const LINE_H = 17;
 const MARGIN = 16;
-const COL_GAP = 42;
 const BOX_PAD_X = 12;
 const MSG_MAX_W = 280;
 const NOTE_MAX_W = 220;
@@ -127,11 +126,22 @@ string | undefined {
   return plain.length > 90 ? plain.slice(0, 89) + '…' : plain;
 }
 
+/** Écart minimal par défaut (px) entre deux boîtes de participants
+ * voisines (contrat : participantGap). */
+export const DEFAULT_PARTICIPANT_GAP = 42;
+
+export interface LayoutOptions {
+  /** Écart minimal entre deux boîtes voisines (bord à bord), px. */
+  participantGap?: number;
+}
+
 export function layoutDiagram(
   model: RenderModel,
   fontFamily: string,
-  measure: Measure
+  measure: Measure,
+  options: LayoutOptions = {}
 ): Layout | null {
+  const columnGap = options.participantGap ?? DEFAULT_PARTICIPANT_GAP;
   if (model.participants.length === 0) {
     return null;
   }
@@ -282,7 +292,7 @@ export function layoutDiagram(
   for (let i = 0; i < count; i++) {
     xs.push(i === 0
       ? sidePad + halfL[0]
-      : xs[i - 1] + halfR[i - 1] + COL_GAP + halfL[i]);
+      : xs[i - 1] + halfR[i - 1] + columnGap + halfL[i]);
   }
   spanNeeds.sort((left, right) => (left.b - left.a) - (right.b - right.a));
   for (const { a, b, need } of spanNeeds) {

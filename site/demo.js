@@ -561,6 +561,13 @@ export async function wire(mod, { fixturesBase }) {
     }
   });
 
+  // Espace entre participants (contrat : participantGap).
+  const gapInput = document.getElementById('espace-participants');
+  gapInput.addEventListener('input', () => {
+    editor.participantGap = Number(gapInput.value);
+    refresh();
+  });
+
   // Historique (contrat : undo / redo, urban-sequence-history) : la
   // boîte de l'hôte grise ses boutons selon canUndo / canRedo.
   editor.addEventListener('urban-sequence-history', (event) => {

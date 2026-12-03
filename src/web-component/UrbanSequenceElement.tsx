@@ -32,6 +32,7 @@ import {
 import { cloneExtend, emptyExtend, normalizeExtend } from '../model/extend.ts';
 import { parseSequence, type ParseSuccess } from '../model/parse.ts';
 import {
+  DEFAULT_PARTICIPANT_GAP,
   layoutDiagram,
   LINE_H,
   SELF_LOOP_H,
@@ -1381,7 +1382,7 @@ const measure = createMeasurer();
  */
 export class UrbanSequenceElement extends HTMLElement {
   static readonly observedAttributes = [
-    'view', 'readonly', 'toolbox', 'undo-depth'
+    'view', 'readonly', 'toolbox', 'undo-depth', 'participant-gap'
   ];
 
   #container: HTMLDivElement;
@@ -1472,6 +1473,10 @@ export class UrbanSequenceElement extends HTMLElement {
     newValue: string | null
   ): void {
     if (oldValue === newValue) {
+      return;
+    }
+    if (name === 'participant-gap') {
+      this.#refreshDiagram(); // nouvelle mise en page, sélection gardée
       return;
     }
     if (name === 'undo-depth') {
@@ -1731,6 +1736,22 @@ export class UrbanSequenceElement extends HTMLElement {
     return this.#redoStack.length > 0;
   }
 
+  /** Écart minimal entre deux participants voisins, bord à bord, en
+   * px (contrat : participantGap, attribut participant-gap) ; défaut 42
+   * ; valeur invalide → défaut. Les libellés longs élargissent
+   * toujours l'espace. */
+  get participantGap(): number {
+    const raw = this.getAttribute('participant-gap');
+    const value = raw === null || raw.trim() === '' ? NaN : Number(raw);
+    return Number.isFinite(value) && value >= 0
+      ? value
+      : DEFAULT_PARTICIPANT_GAP;
+  }
+
+  set participantGap(value: number) {
+    this.setAttribute('participant-gap', String(value));
+  }
+
   /** Nombre d'actions annulables (contrat : undoDepth, attribut
    * undo-depth) ; 0 = pas d'historique ; invalide → 100. */
   get undoDepth(): number {
@@ -1776,7 +1797,8 @@ export class UrbanSequenceElement extends HTMLElement {
     }
     if (recompute || this.#lastLayout === null) {
       this.#lastLayout = layoutDiagram(
-        this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+        this.#doc.getRenderModel(), effectiveFontFamily(this), measure,
+        { participantGap: this.participantGap });
     }
     this.#state = this.#lastLayout === null
       ? { kind: 'empty-diagram' }
@@ -2997,7 +3019,8 @@ export class UrbanSequenceElement extends HTMLElement {
       this.#traceLayout = layoutDiagram(
         withPhantomRow(this.#doc.getRenderModel(), place,
           this.#phantomRow(trace.from)),
-        effectiveFontFamily(this), measure);
+        effectiveFontFamily(this), measure,
+        { participantGap: this.participantGap });
       if (this.#traceLayout !== null) {
         this.#state = {
           kind: 'diagram',
@@ -3738,7 +3761,8 @@ export class UrbanSequenceElement extends HTMLElement {
         + '</svg>');
     }
     const layout = layoutDiagram(
-      this.#doc.getRenderModel(), effectiveFontFamily(this), measure);
+      this.#doc.getRenderModel(), effectiveFontFamily(this), measure,
+        { participantGap: this.participantGap });
     if (layout === null) {
       return Promise.resolve(
         '<svg xmlns="http://www.w3.org/2000/svg" width="200" '

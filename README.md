@@ -51,6 +51,10 @@ et `/api/sequence/urban-sequence.css`, puis utilise l'élément :
 Les déclarations TypeScript du contrat sont servies sous
 `/api/sequence/types/`.
 
+L'écart minimal entre deux participants voisins se règle par
+l'attribut `participant-gap` (px, 42 par défaut) :
+`<urban-sequence participant-gap="80">`.
+
 Pour afficher sa propre grille de propriétés à la place de la petite
 fenêtre intégrée, l'hôte écoute `urban-sequence-select`, appelle
 `preventDefault()` et modifie par `apply(id, patch)` — voir
