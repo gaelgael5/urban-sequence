@@ -4,7 +4,7 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
-## Non publiée
+## 0.2.0 — 2026-12-03
 
 Icônes de participants fournies par l'hôte (contrat : propriété
 `icons`, clé d'annexe `icon`, `comportements.icones` — ajouts
