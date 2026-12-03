@@ -6,6 +6,19 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Déplacer un participant (contrat :
+`comportements.deplacement.participant`, ajout compatible) :
+
+- **double-clic sur sa boîte en gardant le second appui, puis
+  glisser** à gauche ou à droite : un repère vertical montre sa future
+  place, il la prend au relâchement. Un appui simple glissé trace
+  toujours un message ; un double-clic relâché édite le nom ;
+- **flèches gauche / droite** sur un participant sélectionné ;
+- réécriture : l'ordre des lignes `participant` / `actor` change, les
+  participants implicites concernés sont déclarés ; alias, messages,
+  notes et blocs inchangés ; même place, hors du dessin ou Échap :
+  rien ; annulable ; pas en lecture seule.
+
 Double-clic sur une étiquette (contrat : `comportements.texte.double_clic`,
 ajout compatible) :
 

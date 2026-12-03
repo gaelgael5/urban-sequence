@@ -66,6 +66,10 @@ const MOVE_GUTTER = 32;
  * plutôt qu'un clic. */
 const LASSO_THRESHOLD = 5;
 
+/** Délai (ms) entre deux appuis sur la boîte d'un participant pour
+ * former un double-clic (le second, maintenu, déplace le participant). */
+const DOUBLE_PRESS_MS = 400;
+
 /** Tolérance (px) autour d'une ligne de vie pour le destinataire d'un
  * tracé (au moins une demi-boîte de participant). */
 const TRACE_REACH = 36;
@@ -80,6 +84,14 @@ const HOLD_MS = 300;
 
 /** Identifiant de la ligne fantôme ouverte pendant un tracé. */
 const PHANTOM_ID = '__us-trace__';
+
+/** Déplacement d'un participant en cours (double-clic maintenu). */
+interface PartMoveState {
+  id: string;
+  pointerId: number;
+  x: number;
+  active: boolean;
+}
 
 /** Champ d'édition d'un libellé, en coordonnées de la zone du dessin. */
 interface LabelEditView {
@@ -103,6 +115,8 @@ interface LabelEditState {
  * (écran), seuil franchi ou non. */
 interface TraceState {
   from: string;
+  /** Appui sur la boîte du participant (et non sa ligne de vie). */
+  onBox: boolean;
   pointerId: number;
   x: number;
   y: number;
@@ -236,6 +250,17 @@ const COMPONENT_CSS = `
 g[data-item-id="__us-trace__"] {
   opacity: 0;
   pointer-events: none;
+}
+.us-part-move {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--urban-sequence-accent, #0f5c55);
+  opacity: 0.8;
+  pointer-events: none;
+  z-index: 3;
 }
 .us-label-editor {
   position: absolute;
@@ -1158,6 +1183,8 @@ function View(props: {
   history: { canUndo: boolean; canRedo: boolean };
   onUndo: () => void;
   onRedo: () => void;
+  /** Abscisse (zone) du repère de déplacement d'un participant. */
+  partMoveX: number | null;
   /** Édition d'un libellé sur le dessin (double-clic). */
   labelEdit: LabelEditView | null;
   onLabelCommit: (value: string) => void;
@@ -1286,6 +1313,9 @@ function View(props: {
               <div className="us-lasso" style={props.lasso} />
             )}
             {props.trace !== null && <TraceOverlay view={props.trace} />}
+            {props.partMoveX !== null && (
+              <div className="us-part-move" style={{ left: props.partMoveX }} />
+            )}
             {props.labelEdit !== null && (
               <LabelEditor key={props.labelEdit.key} view={props.labelEdit}
                 onCommit={props.onLabelCommit}
@@ -1401,6 +1431,13 @@ export class UrbanSequenceElement extends HTMLElement {
   #restoring = false;
   /** Libellé en cours d'édition sur le dessin (double-clic). */
   #labelEdit: LabelEditState | null = null;
+  /** Dernier clic simple sur la boîte d'un participant : un second
+   * appui maintenu juste après (double-clic) le déplace. */
+  #lastBoxClick: { id: string; at: number; x: number; y: number } | null
+    = null;
+  #partMove: PartMoveState | null = null;
+  #partMoveX: number | null = null;
+  #partMoveEscape: ((event: KeyboardEvent) => void) | null = null;
   #historyEmitted = { canUndo: false, canRedo: false };
   /** Tracé d'un message en cours (appui sur un participant). */
   #trace: TraceState | null = null;
@@ -1517,6 +1554,7 @@ export class UrbanSequenceElement extends HTMLElement {
         lasso={this.#lassoView}
         trace={this.#traceView}
         history={{ canUndo: this.canUndo, canRedo: this.canRedo }}
+        partMoveX={this.#partMoveX}
         labelEdit={this.#labelEdit === null ? null : this.#labelEdit.view}
         onLabelCommit={(value) => this.#commitLabel(value)}
         onLabelCancel={() => {
@@ -2398,10 +2436,27 @@ export class UrbanSequenceElement extends HTMLElement {
       // deux gestes ne se confondent jamais
       const hit = this.#participantGrab(zone, target, event.clientX,
         event.clientY);
+      const onBox = hit !== null
+        && target.closest('g[data-item-id]') !== null;
+      const last = this.#lastBoxClick;
+      if (hit !== null && onBox && !this.readonly && last !== null
+        && last.id === hit && Date.now() - last.at < DOUBLE_PRESS_MS
+        && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 8) {
+        // second appui d'un double-clic sur la boîte : maintenu et
+        // glissé, il déplace le participant ; relâché, c'est un
+        // double-clic (édition du nom)
+        this.#lastBoxClick = null;
+        this.#partMove = {
+          id: hit, pointerId: event.pointerId, x: event.clientX,
+          active: false
+        };
+        return;
+      }
       if (hit !== null) {
         if (!this.readonly) {
           const trace: TraceState = {
             from: hit,
+            onBox,
             pointerId: event.pointerId,
             x: event.clientX,
             y: event.clientY,
@@ -2433,6 +2488,12 @@ export class UrbanSequenceElement extends HTMLElement {
         pointerId: event.pointerId,
         additive: event.shiftKey || event.ctrlKey || event.metaKey
       };
+      return;
+    }
+    if (this.#partMove !== null
+      && event.pointerId === this.#partMove.pointerId
+      && event.type !== 'pointerleave') {
+      this.#onPartMovePointer(event, zone);
       return;
     }
     if (this.#trace !== null && event.pointerId === this.#trace.pointerId
@@ -2689,6 +2750,112 @@ export class UrbanSequenceElement extends HTMLElement {
       HTMLElement | null)?.focus();
   }
 
+  /** Déplacement d'un participant (double-clic maintenu sur sa boîte,
+   * puis glissement horizontal) : un repère vertical montre sa future
+   * place ; au relâchement, il la prend. Échap ou même place : rien. */
+  #onPartMovePointer(event: React.PointerEvent<HTMLDivElement>,
+    zone: HTMLElement): void {
+    const move = this.#partMove as PartMoveState;
+    if (event.type === 'pointermove') {
+      if (!move.active && Math.abs(event.clientX - move.x) < LASSO_THRESHOLD) {
+        return;
+      }
+      if (!move.active) {
+        move.active = true;
+        try {
+          zone.setPointerCapture(move.pointerId);
+        } catch {
+          // pointeur synthétique : sans capture
+        }
+        this.#clearHover(zone);
+        zone.style.cursor = 'grabbing';
+        this.#partMoveEscape = (key: KeyboardEvent) => {
+          if (key.key === 'Escape') {
+            key.preventDefault();
+            this.#endPartMove(zone);
+            this.#suppressClick = true;
+            this.#render();
+          }
+        };
+        window.addEventListener('keydown', this.#partMoveEscape, true);
+      }
+      const target = this.#participantDrop(zone, move.id, event.clientX,
+        event.clientY);
+      this.#partMoveX = target?.x ?? null;
+      if (this.#lassoFrame === 0) {
+        this.#lassoFrame = requestAnimationFrame(() => {
+          this.#lassoFrame = 0;
+          this.#render();
+        });
+      }
+      return;
+    }
+    // pointerup / pointercancel
+    const { active, id } = move;
+    const target = this.#participantDrop(zone, id, event.clientX,
+      event.clientY);
+    this.#endPartMove(zone);
+    if (!active) {
+      return; // double-clic relâché : l'édition du nom suit
+    }
+    this.#suppressClick = true;
+    setTimeout(() => {
+      this.#suppressClick = false;
+    }, 0);
+    if (event.type === 'pointerup' && target !== null && this.#doc !== null
+      && !this.readonly && this.#doc.moveParticipant(id, target.index)) {
+      this.#afterStructuralChange();
+      this.#anchor = id;
+      this.#applySelection([ id ], { emit: true });
+      return;
+    }
+    this.#render();
+  }
+
+  #endPartMove(zone: HTMLElement): void {
+    this.#partMove = null;
+    this.#partMoveX = null;
+    zone.style.cursor = '';
+    if (this.#partMoveEscape !== null) {
+      window.removeEventListener('keydown', this.#partMoveEscape, true);
+      this.#partMoveEscape = null;
+    }
+  }
+
+  /** Future place d'un participant glissé jusqu'au point écran
+   * (`clientX`, `clientY`) : son rang parmi les autres, et l'abscisse
+   * (zone) du repère entre deux colonnes ; hors du dessin, aucune. */
+  #participantDrop(zone: HTMLElement, id: string, clientX: number,
+    clientY: number): { index: number; x: number } | null {
+    const layout = this.#lastLayout;
+    const svg = zone.querySelector('svg');
+    if (layout === null || svg === null) {
+      return null;
+    }
+    const origin = svg.getBoundingClientRect();
+    if (clientX < origin.left || clientX > origin.right
+      || clientY < origin.top || clientY > origin.bottom) {
+      return null; // hors du dessin : pas de place
+    }
+    const dx = origin.left - zone.getBoundingClientRect().left;
+    const px = clientX - origin.left;
+    const others = layout.columns.filter((column) => column.id !== id);
+    const index = others.filter((column) => column.cx < px).length;
+    const before = others[index - 1];
+    const after = others[index];
+    let x: number;
+    if (before === undefined && after === undefined) {
+      return null;
+    } else if (before === undefined) {
+      x = after.cx - after.boxW / 2 - 10;
+    } else if (after === undefined) {
+      x = before.cx + before.boxW / 2 + 10;
+    } else {
+      x = (before.cx + before.boxW / 2 + after.cx - after.boxW / 2) / 2;
+    }
+    return { index, x: x + dx };
+  }
+
   #isParticipant(id: string): boolean {
     return this.#doc !== null && this.#doc.getModel().participants
       .some((participant) => participant.id === id);
@@ -2726,6 +2893,11 @@ export class UrbanSequenceElement extends HTMLElement {
     const place = this.#tracePlace;
     this.#endTrace();
     if (!active) {
+      if (trace.onBox && event.type === 'pointerup') {
+        this.#lastBoxClick = {
+          id: from, at: Date.now(), x: event.clientX, y: event.clientY
+        };
+      }
       return; // simple clic sur le participant : géré par onClick
     }
     this.#suppressClick = true;
@@ -3314,6 +3486,20 @@ export class UrbanSequenceElement extends HTMLElement {
         return;
       }
       this.remove([ ...this.#selection ]);
+      return;
+    }
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+      && this.#selection.length === 1 && !this.readonly
+      && this.#doc !== null && this.#isParticipant(this.#selection[0])) {
+      const id = this.#selection[0];
+      const order = this.#doc.getModel().participants.map((p) => p.id);
+      const index = order.indexOf(id)
+        + (event.key === 'ArrowLeft' ? -1 : 1);
+      event.preventDefault();
+      if (index >= 0 && index < order.length
+        && this.#doc.moveParticipant(id, index)) {
+        this.#afterStructuralChange();
+      }
       return;
     }
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown')

@@ -1105,6 +1105,55 @@ export class SequenceDocument {
     this.#modified = true;
   }
 
+  /** Déplace un participant à la position `index` (0 = tout à gauche)
+   * de l'ordre des participants : réordonne les lignes de déclaration
+   * ; les participants implicites concernés reçoivent leur
+   * déclaration. Les messages, notes et blocs ne changent pas. Rend
+   * false si rien ne change (même place). */
+  moveParticipant(id: string, index: number): boolean {
+    const order = this.getModel().participants
+      .map((participant) => participant.id);
+    const from = order.indexOf(id);
+    if (from === -1) {
+      throw new UrbanSequenceError(
+        'UNKNOWN_ID', `participant inconnu : « ${ id } »`, { id });
+    }
+    const to = Math.max(0, Math.min(order.length - 1, Math.trunc(index)));
+    if (to === from) {
+      return false;
+    }
+    // tous les participants jusqu'à la position la plus à droite en
+    // jeu doivent être déclarés pour que leur ordre soit écrit
+    this.declareParticipant(order[Math.max(from, to)]);
+    const final = order.filter((entry) => entry !== id);
+    final.splice(to, 0, id);
+    const node = this.#index.get(id) as ParticipantNode;
+    const at = this.#nodes.indexOf(node);
+    if (at === -1) {
+      return false; // déclaration hors du niveau racine : non déplacée
+    }
+    this.#nodes.splice(at, 1);
+    // avant le participant déclaré qui le suit dans l'ordre final,
+    // sinon après la dernière déclaration
+    const next = final.slice(to + 1)
+      .map((alias) => this.#index.get(alias))
+      .find((entry): entry is ParticipantNode =>
+        entry !== undefined && entry.kind === 'participant');
+    if (next !== undefined) {
+      this.#nodes.splice(this.#nodes.indexOf(next), 0, node);
+    } else {
+      let last = -1;
+      this.#nodes.forEach((entry, i) => {
+        if (entry.kind === 'participant') {
+          last = i;
+        }
+      });
+      this.#nodes.splice(last + 1, 0, node);
+    }
+    this.#modified = true;
+    return true;
+  }
+
   /** Déclare un participant implicite (ligne `participant <id>`) sans
    * changer l'ordre des participants : déclarés d'abord, implicites
    * ensuite, donc les implicites qui le précèdent sont déclarés avec

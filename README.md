@@ -76,6 +76,10 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
   Libellé par défaut : « message », comme l'outil de la boîte à
   outils — un libellé vide laisserait une flèche sans texte, difficile
   à viser pour la renommer.
+- **Déplacer un participant** : double-clic sur sa boîte en gardant
+  le second appui, puis glisser à gauche ou à droite (un repère montre
+  sa future place) ; ou flèches gauche / droite quand il est
+  sélectionné.
 - **Double-clic sur une étiquette** (message, nom d'un participant,
   note, condition d'un bloc) : le libellé s'édite sur place ; Entrée
   ou clic ailleurs valide, Échap annule.

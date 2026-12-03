@@ -193,6 +193,7 @@ comportements:
     commandes: boutons ▲ ▼ près de l'élément sélectionné, flèches haut/bas du clavier
     blocs: au bord d'un bloc, l'élément en sort ou y entre ; une ligne de repère montre où il atterrira
     numerotation: recalculée automatiquement si autonumber
+    participant: "double-clic sur la boîte d'un participant dont le second appui est maintenu, puis glissement horizontal : un repère montre sa future place, il la prend au relâchement (ordre des déclarations réécrit, implicites déclarés au besoin ; messages, notes et blocs inchangés) ; flèches gauche / droite sur un participant sélectionné ; même place, hors du dessin ou Échap : rien ; pas en readonly"
   encadrement:
     commande: sélection de plusieurs éléments → « Encadrer → Si / Sinon, Optionnel, Boucle, Parallèle, Critique, Interruption, Zone »
     condition: éléments continus et de même niveau, sinon la commande est grisée
