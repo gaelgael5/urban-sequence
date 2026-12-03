@@ -55,6 +55,12 @@ L'écart minimal entre deux participants voisins se règle par
 l'attribut `participant-gap` (px, 42 par défaut) :
 `<urban-sequence participant-gap="80">`.
 
+Icônes de participants : l'hôte fournit son catalogue
+(`element.icons = { base: '<svg …>…</svg>' }`, SVG assaini à
+l'entrée ; `currentColor` pour suivre le thème) ; un participant les
+reçoit par l'annexe (`items.<alias>.icon: base`), jamais par le
+`.mmd`. Le composant ne livre aucune icône.
+
 Pour afficher sa propre grille de propriétés à la place de la petite
 fenêtre intégrée, l'hôte écoute `urban-sequence-select`, appelle
 `preventDefault()` et modifie par `apply(id, patch)` — voir

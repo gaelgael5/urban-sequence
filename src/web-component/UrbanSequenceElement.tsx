@@ -39,6 +39,7 @@ import { parseSequence, type ParseSuccess } from '../model/parse.ts';
 import {
   DEFAULT_PARTICIPANT_GAP,
   layoutDiagram,
+  type LayoutOptions,
   LINE_H,
   SELF_LOOP_H,
   SELF_LOOP_W,
@@ -51,6 +52,7 @@ import {
   livePalette,
   resolvedPalette
 } from '../render/palette.ts';
+import { prepareIcons, type PreparedIcon } from '../render/icons.ts';
 import { renderSvg } from '../render/svg.ts';
 
 /** Délai avant d'appliquer le texte tapé dans la vue source. */
@@ -1501,6 +1503,9 @@ export class UrbanSequenceElement extends HTMLElement {
   /** Zoom (contrat : zoom) : échelle d'affichage et mode (ajusté à la
    * largeur / à tout, tant que l'utilisateur ne choisit pas un niveau). */
   #scale = 1;
+  /** Icônes de l'hôte (contrat : icons), catalogue brut et assaini. */
+  #iconCatalog: Record<string, string> = {};
+  #icons: Map<string, PreparedIcon> = new Map();
   #zoomMode: ZoomMode = 'fixed';
   #resizeObserver: ResizeObserver | null = null;
   /** Dernier clic simple sur la boîte d'un participant : un second
@@ -1952,6 +1957,28 @@ export class UrbanSequenceElement extends HTMLElement {
     }));
   }
 
+  /** Options de mise en page de l'hôte : écart et icônes. */
+  #layoutOptions(): LayoutOptions {
+    return {
+      participantGap: this.participantGap,
+      iconNames: new Set(this.#icons.keys())
+    };
+  }
+
+  /** Catalogue d'icônes de participants fourni par l'hôte (contrat :
+   * icons) : { nom: '<svg …>…</svg>' }. Un participant dont l'annexe
+   * porte « icon: nom » est dessiné avec l'icône ; nom inconnu ou
+   * catalogue absent : dessin par défaut. SVG assaini à l'entrée. */
+  get icons(): Record<string, string> {
+    return { ...this.#iconCatalog };
+  }
+
+  set icons(value: Record<string, string> | null) {
+    this.#iconCatalog = { ...(value ?? {}) };
+    this.#icons = prepareIcons(this.#iconCatalog);
+    this.#refreshDiagram();
+  }
+
   /** Écart minimal entre deux participants voisins, bord à bord, en
    * px (contrat : participantGap, attribut participant-gap) ; défaut 42
    * ; valeur invalide → défaut. Les libellés longs élargissent
@@ -2014,14 +2041,14 @@ export class UrbanSequenceElement extends HTMLElement {
     if (recompute || this.#lastLayout === null) {
       this.#lastLayout = layoutDiagram(
         this.#doc.getRenderModel(), effectiveFontFamily(this), measure,
-        { participantGap: this.participantGap });
+        this.#layoutOptions());
     }
     this.#state = this.#lastLayout === null
       ? { kind: 'empty-diagram' }
       : {
         kind: 'diagram',
         svg: renderSvg(this.#lastLayout, livePalette(),
-          new Set(this.#selection), this.#scale)
+          new Set(this.#selection), this.#scale, { icons: this.#icons })
       };
     this.#render();
   }
@@ -3244,12 +3271,12 @@ export class UrbanSequenceElement extends HTMLElement {
         withPhantomRow(this.#doc.getRenderModel(), place,
           this.#phantomRow(trace.from)),
         effectiveFontFamily(this), measure,
-        { participantGap: this.participantGap });
+        this.#layoutOptions());
       if (this.#traceLayout !== null) {
         this.#state = {
           kind: 'diagram',
           svg: renderSvg(this.#traceLayout, livePalette(),
-            new Set(this.#selection), this.#scale)
+            new Set(this.#selection), this.#scale, { icons: this.#icons })
         };
       }
     }
@@ -4005,8 +4032,8 @@ export class UrbanSequenceElement extends HTMLElement {
   exportSvg(): Promise<string> {
     const model = this.#doc?.getRenderModel()
       ?? { title: null, autonumber: false, participants: [], rows: [] };
-    return Promise.resolve(
-      svgOfModel(model, resolvedPalette(this), this.participantGap));
+    return Promise.resolve(svgOfModel(model, resolvedPalette(this),
+      this.participantGap, this.#icons));
   }
 
   /**

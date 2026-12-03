@@ -133,6 +133,10 @@ export function plantUmlOfModel(model: RenderModel): string {
     out.push(participant.label === alias
       ? `${ keyword } ${ alias }`
       : `${ keyword } ${ quoted(participant.label) } as ${ alias }`);
+    const icon = participant.extend?.icon;
+    if (typeof icon === 'string' && icon !== '') {
+      out.push(`' icône : ${ icon }`); // pas d'équivalent PlantUML
+    }
   }
   rowsToPlantUml(model.rows, '', out);
   out.push('@enduml');

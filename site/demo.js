@@ -82,6 +82,25 @@ const BLOCK_TYPES = [
   [ 'rect', 'Zone' ]
 ];
 
+/** Icônes d'exemple fournies par la page HÔTE (contrat : icons) — le
+ * composant n'en livre aucune. `currentColor` : elles suivent le thème. */
+const DEMO_ICONS = {
+  serveur: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.6"><rect x="3" y="3" width="18" height="7" rx="1.5"/>'
+    + '<rect x="3" y="14" width="18" height="7" rx="1.5"/>'
+    + '<circle cx="7" cy="6.5" r="1" fill="currentColor"/>'
+    + '<circle cx="7" cy="17.5" r="1" fill="currentColor"/></svg>',
+  base: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.6"><ellipse cx="12" cy="5" rx="8" ry="3"/>'
+    + '<path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/>'
+    + '<path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+    + 'stroke-width="1.6"><path d="M4 7h16M4 12h16M4 17h16"/>'
+    + '<path d="M18 4l3 3-3 3"/></svg>'
+};
+const ICON_CHOICES = [ [ '', '(aucune)' ],
+  ...Object.keys(DEMO_ICONS).map((name) => [ name, name ]) ];
+
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -161,6 +180,9 @@ function createPropertyGrid(root) {
       text('Libellé', (it) => it.label, (label) => ({ label }));
       choice('Type', PARTICIPANT_TYPES,
         (it) => it.type, (type) => ({ type }));
+      // icône : clé de l'annexe, jamais le Mermaid
+      choice('Icône', ICON_CHOICES, (it) => it.extend?.icon ?? '',
+        (icon) => ({ extend: { icon: icon === '' ? null : icon } }));
     } else if (item.kind === 'message') {
       if (item.number !== null) {
         fixed('N° (auto)', String(item.number));
@@ -368,6 +390,7 @@ export async function wire(mod, { fixturesBase }) {
   void mod;
 
   const editor = document.getElementById('editeur');
+  editor.icons = DEMO_ICONS;
   const mermaidPanel = document.getElementById('source-mermaid');
   const annexePanel = document.getElementById('source-annexe');
   const modelePanel = document.getElementById('modele');

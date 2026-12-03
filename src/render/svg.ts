@@ -9,6 +9,7 @@
  * dessin »).
  */
 
+import type { PreparedIcon } from './icons.ts';
 import type { ArrowKind } from '../contract/types.ts';
 import {
   FONT_SIZE,
@@ -146,6 +147,9 @@ function withoutHints(layout: Layout): Layout {
   };
 }
 
+/** Taille (px) d'une icône de participant, au-dessus de sa boîte. */
+const ICON_SIZE = 26;
+
 export function renderSvg(
   layout: Layout,
   palette: Palette,
@@ -154,8 +158,11 @@ export function renderSvg(
    * (viewBox inchangée) — 1 pour un export. */
   scale = 1,
   /** Export autonome : sans repères d'édition (pastilles de
-   * description). */
-  options: { exportMode?: boolean } = {}
+   * description) ; icônes de l'hôte, déjà assainies. */
+  options: {
+    exportMode?: boolean;
+    icons?: ReadonlyMap<string, PreparedIcon>;
+  } = {}
 ): string {
   if (options.exportMode) {
     layout = withoutHints(layout);
@@ -237,6 +244,8 @@ export function renderSvg(
     + 'stroke-width:1.8;}'
     + `.us-desc-dot{fill:${ palette.accent };stroke:${ palette.surface };`
     + 'stroke-width:1;}'
+    + `g.us-selected .us-part-icon,g.us-hover .us-part-icon{`
+    + `color:${ palette.accent } !important;}`
     + `g.us-selected .us-actor-figure line,`
     + `g.us-selected .us-actor-figure circle{`
     + `stroke:${ palette.accent };stroke-width:2;}`
@@ -340,8 +349,19 @@ export function renderSvg(
   for (const column of layout.columns) {
     for (const baseY of [ layout.headerY, layout.footerY ]) {
       const parts: string[] = [];
+      const icon = column.icon === undefined
+        ? undefined : options.icons?.get(column.icon);
+      if (icon !== undefined) {
+        // icône de l'hôte à la place du bonhomme, couleur du thème
+        parts.push(`<svg class="us-part-icon" x="${ column.cx - ICON_SIZE / 2 }" `
+          + `y="${ baseY + 2 }" width="${ ICON_SIZE }" height="${ ICON_SIZE }" `
+          + `viewBox="${ icon.viewBox }" overflow="visible" `
+          + `style="color:${ palette.text }">${ icon.body }</svg>`);
+      }
       if (column.type === 'actor') {
-        parts.push(actorSvg(column.cx, baseY));
+        if (icon === undefined) {
+          parts.push(actorSvg(column.cx, baseY));
+        }
         parts.push(textLines(column.lines, column.cx,
           baseY + actorExtra + 2, 'middle', 'us-part-text'));
       } else {

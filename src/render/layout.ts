@@ -39,6 +39,8 @@ export interface ColumnLayout {
   id: string;
   descriptionHint?: string;
   type: 'participant' | 'actor';
+  /** Nom de l'icône de l'hôte dessinée au-dessus (annexe : icon). */
+  icon?: string;
   lines: string[];
   cx: number;
   boxW: number;
@@ -133,6 +135,9 @@ export const DEFAULT_PARTICIPANT_GAP = 42;
 export interface LayoutOptions {
   /** Écart minimal entre deux boîtes voisines (bord à bord), px. */
   participantGap?: number;
+  /** Noms des icônes disponibles (catalogue de l'hôte) : un
+   * participant dont l'annexe cite l'une d'elles la reçoit. */
+  iconNames?: ReadonlySet<string>;
 }
 
 export function layoutDiagram(
@@ -157,10 +162,13 @@ export function layoutDiagram(
     const boxW = Math.max(
       participant.type === 'actor' ? 48 : 68,
       maxLineWidth(lines, fonts.bold, measure) + 2 * BOX_PAD_X);
+    const icon = participant.extend?.icon;
     return {
       id: participant.id,
       descriptionHint: hintOf(participant),
       type: participant.type,
+      ...(typeof icon === 'string' && options.iconNames?.has(icon)
+        ? { icon } : {}),
       lines,
       cx: 0,
       boxW,
@@ -169,7 +177,8 @@ export function layoutDiagram(
   });
   const boxH = Math.max(
     ...columns.map((column) => column.lines.length)) * LINE_H + 12;
-  const actorExtra = columns.some((column) => column.type === 'actor')
+  const actorExtra = columns.some((column) => column.type === 'actor'
+    || column.icon !== undefined)
     ? 30
     : 0;
   for (const column of columns) {

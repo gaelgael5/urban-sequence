@@ -64,6 +64,7 @@ formats:
         <id>:                         # id d'un message, d'une note, d'un bloc ou alias d'un participant
           description: |              # Markdown
             …
+          icon: <nom>                 # participant : icône du catalogue de l'hôte (propriété icons)
     orphelins: une entrée dont l'id n'existe plus est conservée et signalée (avertissement ORPHAN_ITEM)
     extensible: l'hôte peut ajouter ses propres clés sous un item ; le composant les conserve sans les lire
 
@@ -96,6 +97,7 @@ proprietes:
   readonly: { type: boolean, defaut: false }
   toolbox: { type: "default|none", defaut: default, role: "none masque la boîte à outils intégrée (l'hôte fournit la sienne)" }
   view: { type: "diagram|source", defaut: diagram, role: bascule dessin / texte Mermaid }
+  icons: { type: "object { nom: svg }", defaut: "{}", role: "catalogue d'icônes de participants fourni par l'hôte (le composant n'en livre aucune) ; SVG assaini à l'entrée (ni script, ni on…, ni lien externe, ni foreignObject)" }
   zoom: { type: "number | fit-width | fit-all", defaut: 1, attribut: zoom, role: "niveau d'affichage (1 = 100 %, borné à 0,25–4) ou mode ajusté ; en lecture, le niveau courant" }
   participantGap: { type: number, defaut: 42, attribut: participant-gap, role: "écart minimal en px entre deux boîtes de participants voisines (bord à bord) ; les libellés longs élargissent toujours l'espace ; invalide → 42" }
   undoDepth: { type: int, defaut: 100, attribut: undo-depth, role: "nombre d'actions annulables (0 = pas d'historique)" }
@@ -198,6 +200,11 @@ comportements:
     ajuste: "fit-width / fit-all tient au redimensionnement tant que l'utilisateur ne choisit pas un autre niveau"
     interactions: clic, lasso, tracé, déplacement, double-clic et fenêtre de propriétés marchent à tous les niveaux
     neutre: le zoom ne modifie ni le Mermaid ni l'annexe, n'émet pas urban-sequence-change ; les exports (SVG, vignette) sont à 100 %
+  icones:
+    dessin: "un participant (ou acteur) dont l'annexe porte « icon: nom » présent dans icons est dessiné avec l'icône au-dessus de son nom (taille fixe, en haut et en bas), à la place du bonhomme d'un acteur ; elle suit le thème si le SVG utilise currentColor"
+    inconnu: nom absent du catalogue ou catalogue vide : dessin par défaut, sans avertissement
+    stockage: le choix est dans l'annexe, jamais dans le .mmd
+    exports: "exportSvg / toSvg intègrent l'icône ; exportPlantUml écrit le participant et l'icône en commentaire « ' icône : nom »"
   annulation:
     perimetre: "les modifications du diagramme faites dans l'éditeur (dessin, boîte à outils, fenêtre de propriétés, apply, méthodes d'édition, vue source) ; pas l'état de l'interface (sélection, vue, thème)"
     exactitude: annuler rend le Mermaid et l'annexe d'avant à l'identique ; une nouvelle modification après une annulation vide le rétablissement

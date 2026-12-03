@@ -11,10 +11,11 @@ import {
   SequenceDocument,
   type RenderModel
 } from '../model/document.ts';
-import { emptyExtend } from '../model/extend.ts';
+import { normalizeExtend } from '../model/extend.ts';
 import { parseSequence } from '../model/parse.ts';
 import { layoutDiagram } from '../render/layout.ts';
 import { createMeasurer } from '../render/measure.ts';
+import { prepareIcons, type PreparedIcon } from '../render/icons.ts';
 import { DEFAULTS, type Palette } from '../render/palette.ts';
 import { renderSvg } from '../render/svg.ts';
 
@@ -23,6 +24,11 @@ export interface ToSvgOptions {
   palette?: Partial<Palette>;
   /** Écart minimal entre participants (contrat : participantGap). */
   participantGap?: number;
+  /** Catalogue d'icônes de l'hôte (contrat : icons) ; le choix d'un
+   * participant est dans l'annexe (`extend`). */
+  icons?: Record<string, string>;
+  /** Annexe .extend.yaml (objet ou texte), pour les icônes. */
+  extend?: Parameters<typeof normalizeExtend>[0];
 }
 
 const measure = createMeasurer();
@@ -45,10 +51,11 @@ function escapeXml(text: string): string {
 
 /** SVG d'un modèle de rendu (interne : partagé avec l'élément). */
 export function svgOfModel(model: RenderModel, palette: Palette,
-  participantGap?: number): string {
+  participantGap?: number,
+  icons: ReadonlyMap<string, PreparedIcon> = new Map()): string {
   const safe = withGenericFont(palette);
   const layout = layoutDiagram(model, safe.fontFamily, measure,
-    { participantGap });
+    { participantGap, iconNames: new Set(icons.keys()) });
   if (layout === null) {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="60" '
       + `viewBox="0 0 240 60" font-family="${ escapeXml(safe.fontFamily) }" `
@@ -59,7 +66,7 @@ export function svgOfModel(model: RenderModel, palette: Palette,
       + `<text x="120" y="35" text-anchor="middle" `
       + `fill="${ escapeXml(safe.muted) }">Diagramme vide</text></svg>`;
   }
-  return renderSvg(layout, safe, new Set(), 1, { exportMode: true });
+  return renderSvg(layout, safe, new Set(), 1, { exportMode: true, icons });
 }
 
 /** Mermaid → SVG autonome, sans élément dans la page. Lève
@@ -71,7 +78,8 @@ export function toSvg(mermaid: string, options: ToSvgOptions = {}): string {
     throw new UrbanSequenceError(parsed.error.code, parsed.error.message,
       { line: parsed.error.line });
   }
-  const doc = new SequenceDocument(parsed, emptyExtend());
+  const doc = new SequenceDocument(parsed, normalizeExtend(options.extend));
   return svgOfModel(doc.getRenderModel(),
-    { ...DEFAULTS, ...options.palette }, options.participantGap);
+    { ...DEFAULTS, ...options.palette }, options.participantGap,
+    prepareIcons(options.icons));
 }

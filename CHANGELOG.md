@@ -6,6 +6,25 @@ impose une version majeure et est annoncée ici.
 
 ## Non publiée
 
+Icônes de participants fournies par l'hôte (contrat : propriété
+`icons`, clé d'annexe `icon`, `comportements.icones` — ajouts
+compatibles) :
+
+- l'hôte donne son catalogue `{ nom: '<svg …>' }` ; un participant ou
+  un acteur dont l'annexe porte `icon: nom` est dessiné avec l'icône
+  au-dessus de son nom (26 px, en haut et en bas), à la place du
+  bonhomme ; `currentColor` suit le thème ; le composant ne livre
+  aucune icône ;
+- SVG **assaini** à l'entrée : ni script, ni attribut `on…`, ni lien
+  externe, ni `foreignObject` ;
+- nom inconnu ou catalogue absent : dessin par défaut, sans
+  avertissement ; le choix vit dans l'annexe, jamais dans le `.mmd` ;
+- exports : `exportSvg` / `toSvg` (options `icons`, `extend`)
+  intègrent l'icône ; `exportPlantUml` l'écrit en commentaire ;
+- démonstration : trois icônes d'exemple fournies par la page hôte,
+  champ « Icône » dans la grille de propriétés, l'API de l'exemple
+  « Commande » en porte une.
+
 Export PlantUML (contrat : `exportPlantUml()`, fonction pure
 `toPlantUml(mermaid)`) :
 
