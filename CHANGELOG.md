@@ -4,21 +4,7 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
-## 1.0.1 — 2026-12-04
-
-Correction — tracer un message dans un bloc (contrat :
-`comportements.trace`, précision `cadres`, sans changement de
-surface) :
-
-- l'étiquette d'un bloc (`[condition]`), le séparateur d'une branche
-  (`else`, `and`, `option`) et le fond d'une zone colorée
-  (`rect rgb(…)`) masquaient les lignes de vie qu'ils traversent : un
-  appui à cet endroit ne démarrait aucun tracé. Il était donc
-  difficile de tracer un message vers soi-même en tête de branche, et
-  impossible dans une zone colorée. Ces cadres ne masquent plus la
-  ligne de vie : un glissement y démarre le tracé, un clic y
-  sélectionne toujours le bloc. Une flèche ou une note dessinée
-  par-dessus une ligne de vie la masque toujours.
+## 1.0.2 — 2026-12-04
 
 Geste du message vers lui-même plus facile (contrat :
 `comportements.trace.geste`, précision compatible) :
@@ -40,6 +26,22 @@ CI et image de démonstration : `opentelemetry-api` est limité à
 `< 1.46`. Sa version 1.46 change la signature de `get_logger`, que
 FastAPI 0.165 appelle encore à l'ancienne : toute requête échouait.
 Limite à retirer quand FastAPI suivra.
+
+## 1.0.1 — 2026-12-04
+
+Correction — tracer un message dans un bloc (contrat :
+`comportements.trace`, précision `cadres`, sans changement de
+surface) :
+
+- l'étiquette d'un bloc (`[condition]`), le séparateur d'une branche
+  (`else`, `and`, `option`) et le fond d'une zone colorée
+  (`rect rgb(…)`) masquaient les lignes de vie qu'ils traversent : un
+  appui à cet endroit ne démarrait aucun tracé. Il était donc
+  difficile de tracer un message vers soi-même en tête de branche, et
+  impossible dans une zone colorée. Ces cadres ne masquent plus la
+  ligne de vie : un glissement y démarre le tracé, un clic y
+  sélectionne toujours le bloc. Une flèche ou une note dessinée
+  par-dessus une ligne de vie la masque toujours.
 
 ## 1.0.0 — 2026-12-03
 
