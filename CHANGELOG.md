@@ -20,6 +20,27 @@ surface) :
   sélectionne toujours le bloc. Une flèche ou une note dessinée
   par-dessus une ligne de vie la masque toujours.
 
+Geste du message vers lui-même plus facile (contrat :
+`comportements.trace.geste`, précision compatible) :
+
+- il fallait s'écarter de la ligne de vie de plus d'une demi-boîte de
+  participant avant de revenir : en pratique, le geste naturel (un
+  pas de côté en descendant, puis retour) traçait une barre
+  d'activation. S'écarter d'environ 20 px suffit désormais, quelle que
+  soit la largeur de la boîte ; relâcher juste à côté de la ligne
+  après l'avoir quittée vaut aussi ;
+- la boucle du message vers lui-même s'affiche en aperçu avant le
+  relâchement, comme la flèche vers un autre participant ou la barre
+  d'activation ;
+- glisser tout droit le long de la ligne de vie trace toujours une
+  barre d'activation ;
+- démonstration : le texte d'aide décrit les deux gestes.
+
+CI et image de démonstration : `opentelemetry-api` est limité à
+`< 1.46`. Sa version 1.46 change la signature de `get_logger`, que
+FastAPI 0.165 appelle encore à l'ancienne : toute requête échouait.
+Limite à retirer quand FastAPI suivra.
+
 ## 1.0.0 — 2026-12-03
 
 **Rupture du contrat** (d'où la version majeure) — la clé

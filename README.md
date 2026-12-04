@@ -97,8 +97,11 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
   tirer jusqu'au destinataire. Le message `->>` est
   inséré à la hauteur du relâchement — dans la branche de bloc visée —
   puis sélectionné (l'hôte reçoit `urban-sequence-select` et affiche
-  sa grille). Relâché sur le participant de départ : message vers
-  lui-même ; ailleurs ou Échap : rien. Jamais en lecture seule.
+  sa grille). Message vers lui-même : un pas de côté (environ 20 px,
+  quelle que soit la largeur de la boîte) puis retour sur la ligne de
+  départ, ou relâché juste à côté d'elle — la boucle s'affiche avant
+  le relâchement ; tout droit le long de la ligne : une barre
+  d'activation ; ailleurs ou Échap : rien. Jamais en lecture seule.
   Libellé par défaut : « message », comme l'outil de la boîte à
   outils — un libellé vide laisserait une flèche sans texte, difficile
   à viser pour la renommer.

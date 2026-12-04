@@ -362,6 +362,96 @@ describe('tracer un message', () => {
     expect([ message.from, message.to ]).toEqual([ 'A', 'A' ]);
   });
 
+  /** Appui sur la ligne de vie de `id` à l'ordonnée y, puis
+   * parcours des points (écart horizontal, écart vertical) ; rend la
+   * fonction de relâchement au dernier point. */
+  function pressAndMove(id, y, steps) {
+    const x = lifeX(id);
+    pointer(svg(), 'pointerdown', x, y);
+    let last = [ x, y ];
+    for (const [ dx, dy ] of steps) {
+      last = [ x + dx, y + dy ];
+      pointer(svg(), 'pointermove', last[0], last[1]);
+    }
+    return () => pointer(svg(), 'pointerup', last[0], last[1]);
+  }
+
+  const betweenFirstMessageAndBlock = () =>
+    (lineOf('m-7f3a').bottom + frameOf('b-2k9d').top) / 2;
+
+  it('message vers lui-même : sortir d’environ 2 cm sur le côté puis revenir suffit, même en descendant', () => {
+    const release = pressAndMove('C', betweenFirstMessageAndBlock(),
+      [ [ 12, 8 ], [ 28, 20 ], [ 4, 34 ] ]);
+    release();
+    const created = element.getSelection()[0].id;
+    const message = element.getModel().items
+      .find((item) => item.id === created);
+    expect([ message.from, message.to ]).toEqual([ 'C', 'C' ]);
+    expect(element.getSource().mermaid).not.toContain('activate C');
+  });
+
+  it('message vers lui-même : relâché juste à côté de la ligne, sans revenir dessus', () => {
+    const release = pressAndMove('A', betweenFirstMessageAndBlock(),
+      [ [ 12, 0 ], [ 28, 6 ] ]);
+    release();
+    const created = element.getSelection()[0].id;
+    const message = element.getModel().items
+      .find((item) => item.id === created);
+    expect([ message.from, message.to ]).toEqual([ 'A', 'A' ]);
+  });
+
+  it('le seuil ne dépend pas de la largeur de la boîte du participant', async () => {
+    element.setSource({ mermaid: [
+      'sequenceDiagram',
+      '  participant L as Service de facturation des commandes clients',
+      '  participant B as B',
+      '  %% @m-1',
+      '  L->>B: un',
+      '  %% @m-2',
+      '  B->>L: deux'
+    ].join('\n') });
+    await until(() => root().querySelector('g[data-item-id="m-2"]'));
+    const box = headerOf('L').getBoundingClientRect();
+    expect(box.width).toBeGreaterThan(120);
+    const y = (lineOf('m-1').bottom + lineOf('m-2').top) / 2;
+    const release = pressAndMove('L', y, [ [ 14, 4 ], [ 30, 10 ], [ 3, 16 ] ]);
+    release();
+    const created = element.getSelection()[0].id;
+    const message = element.getModel().items
+      .find((item) => item.id === created);
+    expect([ message.from, message.to ]).toEqual([ 'L', 'L' ]);
+  });
+
+  it('glissé droit le long de la ligne de vie : toujours une barre d’activation', () => {
+    const y = lineOf('m-7f3a').top - 4;
+    const release = pressAndMove('A', y, [ [ 2, 10 ], [ 6, 40 ], [ 4, 70 ] ]);
+    release();
+    expect(element.getSource().mermaid).toContain('activate A');
+    expect(element.getModel().items
+      .filter((item) => item.kind === 'message')
+      .some((item) => item.from === item.to)).toBe(false);
+  });
+
+  it('aperçu : la boucle du message vers lui-même s’affiche avant le relâchement', async () => {
+    const release = pressAndMove('C', betweenFirstMessageAndBlock(),
+      [ [ 12, 4 ], [ 30, 10 ], [ 4, 16 ] ]);
+    await until(() => root().querySelector('.us-trace path.us-trace-line'));
+    expect(root().querySelector('.us-trace line.us-trace-line')).toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    release();
+  });
+
+  it('aperçu : vers un autre participant, une flèche droite, pas de boucle', async () => {
+    const y = betweenFirstMessageAndBlock();
+    pointer(svg(), 'pointerdown', lifeX('C'), y);
+    pointer(svg(), 'pointermove', lifeX('C') + 30, y);
+    pointer(svg(), 'pointermove', lifeX('A'), y);
+    await until(() => root().querySelector('.us-trace line.us-trace-line'));
+    expect(root().querySelector('.us-trace path.us-trace-line')).toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    pointer(svg(), 'pointerup', lifeX('A'), y);
+  });
+
   it('la flèche provisoire est en face du curseur', async () => {
     const y = (lineOf('m-91c2').bottom + lineOf('m-0b44').top) / 2;
     const box = headerOf('C').getBoundingClientRect();
