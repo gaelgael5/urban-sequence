@@ -277,6 +277,91 @@ describe('tracer un message', () => {
     expect(element.getModel().items[ids.indexOf(created)].from).toBe('C');
   });
 
+  /** Message vers lui-même sur la ligne de vie de `id`, l'appui
+   * touchant `under` (un élément dessiné par-dessus la ligne). */
+  function selfTrace(id, under, y, { ctrlKey = false } = {}) {
+    const x = lifeX(id);
+    under.dispatchEvent(new PointerEvent('pointerdown', {
+      bubbles: true, composed: true, cancelable: true, ctrlKey,
+      clientX: x, clientY: y, pointerId: 3, isPrimary: true, button: 0
+    }));
+    pointer(svg(), 'pointermove', x + 90, y);
+    pointer(svg(), 'pointermove', x + 4, y);
+    pointer(svg(), 'pointerup', x + 4, y);
+  }
+
+  const separatorOf = (id) => root()
+    .querySelector(`g[data-item-id="${ id }"] .us-separator`);
+
+  it('appui sur le séparateur d’un bloc, sur une ligne de vie : le cadre ne masque pas la ligne', () => {
+    const separator = separatorOf('b-2k9d');
+    const y = separator.getBoundingClientRect().top;
+    selfTrace('C', separator, y);
+    const created = element.getSelection()[0].id;
+    const message = element.getModel().items
+      .find((item) => item.id === created);
+    expect(message.from).toBe('C');
+    expect(message.to).toBe('C');
+    // dans le bloc, à la frontière des deux branches
+    const block = element.getModel().items
+      .find((item) => item.id === 'b-2k9d');
+    expect(block.branches.flatMap((branch) => branch.children))
+      .toContain(created);
+  });
+
+  it('Ctrl + appui sur le cadre d’un bloc : trace un message, ne déplace pas le participant', () => {
+    const separator = separatorOf('b-2k9d');
+    selfTrace('C', separator, separator.getBoundingClientRect().top,
+      { ctrlKey: true });
+    expect(element.getModel().participants.map((entry) => entry.id))
+      .toEqual([ 'C', 'A' ]);
+    const created = element.getSelection()[0].id;
+    const message = element.getModel().items
+      .find((item) => item.id === created);
+    expect([ message.from, message.to ]).toEqual([ 'C', 'C' ]);
+  });
+
+  it('un clic sur le séparateur près d’une ligne de vie sélectionne toujours le bloc', () => {
+    const before = element.getSource().mermaid;
+    const separator = separatorOf('b-2k9d');
+    const y = separator.getBoundingClientRect().top;
+    pointer(separator, 'pointerdown', lifeX('C'), y);
+    pointer(svg(), 'pointerup', lifeX('C'), y);
+    separator.dispatchEvent(new MouseEvent('click', {
+      bubbles: true, composed: true, cancelable: true,
+      clientX: lifeX('C'), clientY: y
+    }));
+    expect(element.getSource().mermaid).toBe(before);
+    expect(element.getSelection().map((entry) => entry.id))
+      .toEqual([ 'b-2k9d' ]);
+  });
+
+  it('zone colorée (rect rgb) : son fond ne masque pas les lignes de vie', async () => {
+    element.setSource({ mermaid: [
+      'sequenceDiagram',
+      '  participant C as Client',
+      '  participant A as API',
+      '  %% @m-1',
+      '  C->>A: avant',
+      '  %% @b-z',
+      '  rect rgb(200, 220, 255)',
+      '    %% @m-2',
+      '    C->>A: dans la zone',
+      '  end'
+    ].join('\n') });
+    await until(() => root().querySelector('g[data-item-id="b-z"]'));
+    const zoneRect = root().querySelector('g[data-item-id="b-z"] .us-block');
+    const y = zoneRect.getBoundingClientRect().bottom - 6;
+    selfTrace('A', zoneRect, y);
+    const created = element.getSelection()[0].id;
+    const block = element.getModel().items
+      .find((item) => item.id === 'b-z');
+    expect(block.branches[0].children).toEqual([ 'm-2', created ]);
+    const message = element.getModel().items
+      .find((item) => item.id === created);
+    expect([ message.from, message.to ]).toEqual([ 'A', 'A' ]);
+  });
+
   it('la flèche provisoire est en face du curseur', async () => {
     const y = (lineOf('m-91c2').bottom + lineOf('m-0b44').top) / 2;
     const box = headerOf('C').getBoundingClientRect();

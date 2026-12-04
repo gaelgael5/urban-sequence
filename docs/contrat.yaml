@@ -203,8 +203,9 @@ comportements:
   trace:
     geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; revenu sur le participant de départ après l'avoir quitté : message vers lui-même ; glissé verticalement le long de sa ligne de vie : barre d'activation (voir activations) ; ailleurs, sans avoir glissé, ou Échap : rien ne change"
     ecart: "appui maintenu (ou glissement) : les éléments sous la place d'insertion s'écartent d'environ 1 cm, la flèche provisoire suit le curseur, à sa hauteur, et l'écart qui suit le pointeur montre la place où le message atterrira"
+    cadres: "le cadre d'un bloc (étiquette, condition, séparateur de branche, fond coloré d'une zone rect) ne masque pas les lignes de vie qui le traversent : un glissement depuis la ligne de vie y démarre le tracé, un clic y sélectionne le bloc"
     disponibilite: quelle que soit la valeur de toolbox, jamais en readonly
-    coexistence: un appui sur la boîte d'un participant ou à quelques pixels de sa ligne de vie (hors flèche, note ou bloc touchés) démarre un tracé ; ailleurs dans le vide, un lasso
+    coexistence: un appui sur la boîte d'un participant ou à quelques pixels de sa ligne de vie (hors flèche ou note touchée ; le cadre d'un bloc ne la masque pas) démarre un tracé ; ailleurs dans le vide, un lasso
   zoom:
     commandes: "barre du composant, hors du dessin : −, niveau (clic = 100 %), +, ajuster à la largeur, tout afficher ; présentes aussi en readonly"
     souris: Ctrl/Cmd + molette et pincement zooment autour du pointeur ; la molette seule fait défiler

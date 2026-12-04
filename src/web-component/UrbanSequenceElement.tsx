@@ -2753,8 +2753,10 @@ export class UrbanSequenceElement extends HTMLElement {
       // deux gestes ne se confondent jamais
       const hit = this.#participantGrab(zone, target, event.clientX,
         event.clientY);
-      const onBox = hit !== null
-        && target.closest('g[data-item-id]') !== null;
+      // la boîte du participant lui-même, pas le cadre d'un bloc
+      // posé sur sa ligne de vie
+      const onBox = hit !== null && target.closest('g[data-item-id]')
+        ?.getAttribute('data-item-id') === hit;
       const last = this.#lastBoxClick;
       const withModifier = event.ctrlKey || event.metaKey;
       const secondPress = last !== null && last.id === hit
@@ -2909,13 +2911,21 @@ export class UrbanSequenceElement extends HTMLElement {
 
   /** Participant saisi par un appui : sa boîte touchée, ou sa ligne
    * de vie à moins de LIFELINE_GRAB px (sauf si l'appui touche une
-   * flèche, une note ou un bloc dessinés par-dessus). */
+   * flèche ou une note dessinée par-dessus). Le cadre d'un bloc —
+   * libellé, condition, séparateur, fond coloré — ne masque pas les
+   * lignes de vie qui le traversent : un clic y sélectionne le bloc,
+   * un glissement trace un message. */
   #participantGrab(zone: HTMLElement, target: Element, clientX: number,
     clientY: number): string | null {
     const direct = target.closest('g[data-item-id]');
     if (direct !== null) {
       const id = direct.getAttribute('data-item-id') as string;
-      return this.#isParticipant(id) ? id : null;
+      if (this.#isParticipant(id)) {
+        return id;
+      }
+      if (!this.#isBlock(id)) {
+        return null;
+      }
     }
     const lifeline = target.closest('[data-participant]');
     if (lifeline !== null) {
@@ -3184,6 +3194,11 @@ export class UrbanSequenceElement extends HTMLElement {
   #isParticipant(id: string): boolean {
     return this.#doc !== null && this.#doc.getModel().participants
       .some((participant) => participant.id === id);
+  }
+
+  #isBlock(id: string): boolean {
+    return this.#doc !== null && this.#doc.getModel().items
+      .some((item) => item.id === id && item.kind === 'block');
   }
 
   /** Tracé d'un message (contrat : comportements.trace) : appui sur un
