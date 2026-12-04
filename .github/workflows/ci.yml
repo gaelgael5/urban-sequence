@@ -77,5 +77,9 @@ jobs:
       - name: Install the wheel and test mount() and parse()
         run: |
           python -m venv /tmp/wheel-venv
-          /tmp/wheel-venv/bin/pip install --quiet python/dist/*.whl fastapi httpx pytest
+          # opentelemetry-api 1.46 change la signature de get_logger,
+          # que FastAPI (0.165) appelle encore à l'ancienne : toute
+          # requête échoue. À retirer quand FastAPI suivra.
+          /tmp/wheel-venv/bin/pip install --quiet python/dist/*.whl fastapi \
+            "opentelemetry-api<1.46" httpx pytest
           URBAN_SEQUENCE_TS_MODELS=/tmp/ts-models /tmp/wheel-venv/bin/python -m pytest python/tests -q

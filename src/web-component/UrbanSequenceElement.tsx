@@ -97,6 +97,12 @@ const TRACE_REACH = 36;
  * participant pour tracer un message. */
 const LIFELINE_GRAB = 8;
 
+/** Écart horizontal (px écran) au-delà duquel un tracé a quitté la
+ * ligne de vie de départ, quelle que soit la largeur de la boîte :
+ * revenir dessus, ou relâcher près d'elle, trace alors un message
+ * vers lui-même ; en deçà, un glissement vertical trace une barre. */
+const LEAVE_LIFELINE = 20;
+
 /** Durée d'appui (ms) sur une ligne de vie avant que l'écart s'ouvre,
  * signe que le tracé d'un message est prêt. */
 const HOLD_MS = 300;
@@ -171,6 +177,9 @@ interface TraceView {
   targetX: number | null;
   /** Mode barre : aperçu de la barre d'activation (pas de flèche). */
   bar?: { x: number; y1: number; y2: number; width: number };
+  /** Message vers lui-même : aperçu de la boucle partant de x1, à
+   * la hauteur y (pas de flèche droite). */
+  self?: { width: number; height: number };
 }
 
 /** Portée d'un clic (px) : au-delà, le clic est dans le vide. */
@@ -969,7 +978,15 @@ function TraceOverlay(props: { view: TraceView }) {
         <rect className="us-trace-bar" x={view.bar.x} y={view.bar.y1}
           width={view.bar.width} height={view.bar.y2 - view.bar.y1} />
       )}
-      {view.bar === undefined && Math.abs(view.x2 - view.x1) >= 6 && (
+      {view.self !== undefined && (
+        <path className="us-trace-line" fill="none"
+          d={`M ${ view.x1 } ${ view.y - view.self.height / 2 } `
+            + `h ${ view.self.width } v ${ view.self.height } `
+            + `h ${ -view.self.width + 4 }`}
+          markerEnd="url(#us-trace-head)" />
+      )}
+      {view.bar === undefined && view.self === undefined
+        && Math.abs(view.x2 - view.x1) >= 6 && (
         // pas de flèche de longueur nulle (pointe orpheline) au
         // maintien, avant le glissement
         <line className="us-trace-line" x1={view.x1} y1={view.y}
@@ -3374,13 +3391,23 @@ export class UrbanSequenceElement extends HTMLElement {
     // la flèche provisoire suit le curseur, en face de lui ; l'écart
     // montre la place où le message atterrira
     const y = trace.lastY - box.top;
+    // sorti de la ligne de départ et revenu près d'elle : la boucle
+    // du message vers lui-même, telle qu'elle sera dessinée
+    const toSelf = target !== null && target.id === trace.from
+      && trace.leftLifeline;
     this.#traceView = {
       x1: (from?.cx ?? 0) * this.#scale + dx,
       x2: target !== null && target.id !== trace.from
         ? target.cx * this.#scale + dx
         : trace.lastX - box.left,
       y,
-      targetX: target === null ? null : target.cx * this.#scale + dx
+      targetX: target === null ? null : target.cx * this.#scale + dx,
+      ...(toSelf
+        ? { self: {
+          width: SELF_LOOP_W * this.#scale,
+          height: SELF_LOOP_H * this.#scale
+        } }
+        : {})
     };
     if (this.#lassoFrame === 0) {
       this.#lassoFrame = requestAnimationFrame(() => {
@@ -3421,9 +3448,12 @@ export class UrbanSequenceElement extends HTMLElement {
     if (svg === null || column === undefined) {
       return;
     }
+    // écart mesuré en px écran depuis la ligne de vie ; un appui
+    // posé à côté d'elle (bord de la boîte) part de son propre écart
     const origin = svg.getBoundingClientRect();
-    const px = (trace.lastX - origin.left) / this.#scale;
-    if (Math.abs(px - column.cx) > Math.max(column.boxW / 2, TRACE_REACH)) {
+    const lineX = origin.left + column.cx * this.#scale;
+    const reach = Math.abs(trace.x - lineX) + LEAVE_LIFELINE;
+    if (Math.abs(trace.lastX - lineX) > reach) {
       trace.leftLifeline = true;
     }
     const wasBar = trace.barMode;

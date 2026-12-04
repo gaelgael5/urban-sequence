@@ -22,7 +22,11 @@ RUN pip install --no-cache-dir build \
 FROM python:3.12-slim
 WORKDIR /app
 COPY --from=wheel /build/python/dist/*.whl /tmp/wheels/
+# opentelemetry-api 1.46 change la signature de get_logger, que
+# FastAPI (0.165) appelle encore à l'ancienne : toute requête échoue.
+# À retirer quand FastAPI suivra.
 RUN pip install --no-cache-dir /tmp/wheels/*.whl fastapi uvicorn \
+    "opentelemetry-api<1.46" \
  && rm -rf /tmp/wheels
 COPY demo/app.py demo/index.html ./demo/
 COPY site ./site
