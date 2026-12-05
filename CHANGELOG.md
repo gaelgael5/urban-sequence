@@ -6,6 +6,21 @@ impose une version majeure et est annoncée ici.
 
 ## 1.2.0 — 2026-12-05
 
+Barres d'activation colorables par l'hôte (ajout au contrat, nouvelle
+section `theme` qui liste aussi les variables existantes) :
+
+- `--urban-sequence-activation-background` : fond des barres ;
+  défaut, la valeur de `--urban-sequence-surface` ;
+- `--urban-sequence-activation-border` : leur contour ; défaut, la
+  valeur de `--urban-sequence-text` ;
+- sans ces variables, rendu identique à la version 1.0 ; une barre
+  sélectionnée garde le contour `accent`, plus épais ;
+- prises en compte à chaud, résolues par `exportSvg` /
+  `getDiagramSvg` ; `toSvg` les reçoit par `palette.activationFill` /
+  `palette.activationBorder` ;
+- démonstration : le thème « Ossie » colore les barres (exemple
+  « Constructions »).
+
 Exports selon le standard urban-* (version 1) — ajout au contrat
 (`import_export.standard`), rien de retiré :
 
@@ -35,23 +50,6 @@ Exports selon le standard urban-* (version 1) — ajout au contrat
   ses styles en ligne ;
 - démonstration : bouton « Exporter… », fenêtre construite depuis
   `getExportCapabilities()`.
-
-## 1.1.0 — 2026-12-05
-
-Barres d'activation colorables par l'hôte (ajout au contrat, nouvelle
-section `theme` qui liste aussi les variables existantes) :
-
-- `--urban-sequence-activation-background` : fond des barres ;
-  défaut, la valeur de `--urban-sequence-surface` ;
-- `--urban-sequence-activation-border` : leur contour ; défaut, la
-  valeur de `--urban-sequence-text` ;
-- sans ces variables, rendu identique à la version 1.0 ; une barre
-  sélectionnée garde le contour `accent`, plus épais ;
-- prises en compte à chaud, résolues par `exportSvg` /
-  `getDiagramSvg` ; `toSvg` les reçoit par `palette.activationFill` /
-  `palette.activationBorder` ;
-- démonstration : le thème « Ossie » colore les barres (exemple
-  « Constructions »).
 
 ## 1.0.2 — 2026-12-04
 

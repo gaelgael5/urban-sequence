@@ -194,8 +194,8 @@ theme:
     --urban-sequence-border: "contour des boîtes (palette.border) — défaut #b9c7cc"
     --urban-sequence-note-background: "fond des notes (palette.noteFill) — défaut #fdf6d8"
     --urban-sequence-note-border: "contour des notes (palette.noteBorder) — défaut #d6c47e"
-    --urban-sequence-activation-background: "fond des barres d'activation (palette.activationFill) — défaut : la valeur de --urban-sequence-surface (depuis 1.1.0)"
-    --urban-sequence-activation-border: "contour des barres d'activation (palette.activationBorder) — défaut : la valeur de --urban-sequence-text ; une barre sélectionnée garde le contour accent, plus épais (depuis 1.1.0)"
+    --urban-sequence-activation-background: "fond des barres d'activation (palette.activationFill) — défaut : la valeur de --urban-sequence-surface (depuis 1.2.0)"
+    --urban-sequence-activation-border: "contour des barres d'activation (palette.activationBorder) — défaut : la valeur de --urban-sequence-text ; une barre sélectionnée garde le contour accent, plus épais (depuis 1.2.0)"
 
 codes_erreur:
   PARSE_ERROR: Mermaid invalide (line renseignée) — le texte est conservé, le dessin affiche l'erreur
