@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import '../../src/index.ts';
+import { toSvg } from '../../src/index.ts';
 
 import activations from '../fixtures/roundtrip/09-activations.mmd?raw';
 
@@ -164,5 +164,78 @@ describe('barres d’activation', () => {
     key('Delete');
     dragDown('A', 60, 200);
     expect(element.getSource().mermaid).toBe(before);
+  });
+});
+
+describe('barres d’activation : couleurs de l’hôte', () => {
+  const FOND = '--urban-sequence-activation-background';
+  const CONTOUR = '--urban-sequence-activation-border';
+  const AVEC_NOTE = activations.replace(/\n$/, '')
+    + '\n  note over A: une note\n';
+  const fillOf = (node) => getComputedStyle(node).fill;
+  const strokeOf = (node) => getComputedStyle(node).stroke;
+  const box = () => root().querySelector('.us-part-box');
+  const note = () => root().querySelector('.us-note');
+  const label = () => root().querySelector('.us-msg-text');
+
+  it('sans les variables : rendu inchangé (surface et text)', async () => {
+    await load(activations);
+    const bar = await until(() => bars()[0]);
+    expect(fillOf(bar)).toBe('rgb(255, 255, 255)');
+    expect(strokeOf(bar)).toBe('rgb(19, 35, 46)');
+    // elles suivent surface et text quand l'hôte ne pose que celles-ci
+    element.style.setProperty('--urban-sequence-surface', 'rgb(1, 2, 3)');
+    element.style.setProperty('--urban-sequence-text', 'rgb(4, 5, 6)');
+    await until(() => fillOf(bar) === 'rgb(1, 2, 3)'
+      && strokeOf(bar) === 'rgb(4, 5, 6)');
+  });
+
+  it('avec les variables : les barres changent, rien d’autre', async () => {
+    await load(AVEC_NOTE);
+    const bar = await until(() => bars()[0]);
+    const before = [ fillOf(box()), strokeOf(box()), fillOf(label()),
+      fillOf(note()), strokeOf(note()) ];
+    element.style.setProperty(FOND, '#dcf1ee');
+    element.style.setProperty(CONTOUR, '#0b6e6a');
+    await until(() => fillOf(bar) === 'rgb(220, 241, 238)'
+      && strokeOf(bar) === 'rgb(11, 110, 106)');
+    expect([ fillOf(box()), strokeOf(box()), fillOf(label()),
+      fillOf(note()), strokeOf(note()) ]).toEqual(before);
+  });
+
+  it('posées avant le premier rendu : prises en compte aussi', async () => {
+    element.style.setProperty(FOND, '#dcf1ee');
+    element.style.setProperty(CONTOUR, '#0b6e6a');
+    await load(activations);
+    const bar = await until(() => bars()[0]);
+    expect(fillOf(bar)).toBe('rgb(220, 241, 238)');
+    expect(strokeOf(bar)).toBe('rgb(11, 110, 106)');
+  });
+
+  it('une barre sélectionnée garde le contour accent', async () => {
+    element.style.setProperty(CONTOUR, '#0b6e6a');
+    await load(activations);
+    await until(() => bars().length === 2);
+    bars()[0].dispatchEvent(new MouseEvent('click',
+      { bubbles: true, composed: true }));
+    const selected = await until(() =>
+      root().querySelector('rect.us-activation-selected'));
+    expect(strokeOf(selected)).toBe('rgb(15, 92, 85)');
+    expect(getComputedStyle(selected).strokeWidth).toBe('2px');
+  });
+
+  it('exportSvg et toSvg reprennent les couleurs des barres', async () => {
+    element.style.setProperty(FOND, '#dcf1ee');
+    element.style.setProperty(CONTOUR, '#0b6e6a');
+    await load(activations);
+    const exported = await element.exportSvg();
+    expect(exported).toContain('.us-activation{fill:#dcf1ee;stroke:#0b6e6a;');
+    expect(exported).not.toContain('var(');
+    expect(toSvg(activations, {
+      palette: { activationFill: '#dcf1ee', activationBorder: '#0b6e6a' }
+    })).toContain('.us-activation{fill:#dcf1ee;stroke:#0b6e6a;');
+    // sans elles : surface et text, comme avant
+    expect(toSvg(activations, { palette: { surface: '#fafafa' } }))
+      .toContain('.us-activation{fill:#fafafa;stroke:#13232e;');
   });
 });

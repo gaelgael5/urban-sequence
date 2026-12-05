@@ -7,6 +7,10 @@
  * Deux palettes : « live » (références var() — le SVG affiché suit
  * les variables à chaud) et « résolue » (valeurs calculées — pour un
  * SVG autonome, getDiagramSvg).
+ *
+ * Les barres d'activation ont leurs propres variables, qui suivent
+ * par défaut surface (remplissage) et text (contour) : un hôte qui ne
+ * les pose pas ne voit aucun changement.
  */
 
 export interface Palette {
@@ -18,7 +22,28 @@ export interface Palette {
   border: string;
   noteFill: string;
   noteBorder: string;
+  /** Remplissage des barres d'activation
+   * (`--urban-sequence-activation-background`) ; absent : `surface`. */
+  activationFill?: string;
+  /** Contour des barres d'activation
+   * (`--urban-sequence-activation-border`) ; absent : `text`. Une barre
+   * sélectionnée garde le contour `accent`, plus épais. */
+  activationBorder?: string;
 }
+
+/** Couleurs qui suivent une autre couleur tant qu'elles ne sont pas
+ * posées : leur variable, et la couleur suivie. */
+type Follower = 'activationFill' | 'activationBorder';
+type BaseKey = Exclude<keyof Palette, Follower>;
+
+const FOLLOWERS: Record<Follower, { variable: string; follows: BaseKey }> = {
+  activationFill: {
+    variable: '--urban-sequence-activation-background', follows: 'surface'
+  },
+  activationBorder: {
+    variable: '--urban-sequence-activation-border', follows: 'text'
+  }
+};
 
 export const DEFAULTS: Palette = {
   fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
@@ -31,7 +56,7 @@ export const DEFAULTS: Palette = {
   noteBorder: '#d6c47e'
 };
 
-const VARIABLES: Record<keyof Palette, string> = {
+const VARIABLES: Record<BaseKey, string> = {
   fontFamily: '--urban-sequence-font-family',
   text: '--urban-sequence-text',
   muted: '--urban-sequence-muted',
@@ -45,21 +70,31 @@ const VARIABLES: Record<keyof Palette, string> = {
 /** Palette en références var() : le rendu suit le thème à chaud. */
 export function livePalette(): Palette {
   const out = {} as Record<keyof Palette, string>;
-  for (const key of Object.keys(VARIABLES) as Array<keyof Palette>) {
+  for (const key of Object.keys(VARIABLES) as BaseKey[]) {
     out[key] = `var(${ VARIABLES[key] }, ${ DEFAULTS[key] })`;
   }
-  return out as unknown as Palette;
+  for (const key of Object.keys(FOLLOWERS) as Follower[]) {
+    const { variable, follows } = FOLLOWERS[key];
+    out[key] = `var(${ variable }, ${ out[follows] })`;
+  }
+  return out;
 }
 
 /** Palette résolue sur un élément : pour un SVG autonome. */
 export function resolvedPalette(element: Element): Palette {
   const style = getComputedStyle(element);
-  const out = {} as Record<keyof Palette, string>;
-  for (const key of Object.keys(VARIABLES) as Array<keyof Palette>) {
+  const out = {} as Palette;
+  for (const key of Object.keys(VARIABLES) as BaseKey[]) {
     const value = style.getPropertyValue(VARIABLES[key]).trim();
     out[key] = value === '' ? DEFAULTS[key] : value;
   }
-  return out as unknown as Palette;
+  for (const key of Object.keys(FOLLOWERS) as Follower[]) {
+    const value = style.getPropertyValue(FOLLOWERS[key].variable).trim();
+    if (value !== '') {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 /** La famille de police effective d'un élément (pour la mesure). */

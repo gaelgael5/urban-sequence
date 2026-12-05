@@ -236,7 +236,8 @@ export function renderSvg(
     + 'stroke-width:1;}'
     + `.us-reference-glyph rect{fill:none;stroke:${ palette.accent };`
     + 'stroke-width:1.2;}'
-    + `.us-activation{fill:${ palette.surface };stroke:${ palette.text };`
+    + `.us-activation{fill:${ palette.activationFill ?? palette.surface };`
+    + `stroke:${ palette.activationBorder ?? palette.text };`
     + 'stroke-width:1;}'
     + `.us-activation-selected{stroke:${ palette.accent };stroke-width:2;}`
     + `.us-part-box{fill:${ palette.surface };stroke:${ palette.border };}`

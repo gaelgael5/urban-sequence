@@ -873,7 +873,9 @@ export async function wire(mod, { fixturesBase }) {
       '--urban-sequence-text': '#13232e',
       '--urban-sequence-border': '#c3d2d5',
       '--urban-sequence-note-background': '#eef3f4',
-      '--urban-sequence-note-border': '#c3d2d5'
+      '--urban-sequence-note-border': '#c3d2d5',
+      '--urban-sequence-activation-background': '#dcf1ee',
+      '--urban-sequence-activation-border': '#0b6e6a'
     }
   };
   const VARIABLES = [ ...new Set(

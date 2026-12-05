@@ -177,6 +177,23 @@ delegues:
     role: "éditer la description Markdown d'un item ; l'hôte monte ce qu'il veut dans container (Ossie : BlockNote)"
     defaut: une zone de texte simple
 
+# ---------------------------------------------------------------------------
+# Thème : variables CSS posées sur l'élément (elles héritent dans le shadow DOM)
+# ---------------------------------------------------------------------------
+theme:
+  mecanisme: "variables CSS posées sur l'élément ; sans variable, l'apparence par défaut ; une variable changée après le premier rendu est prise en compte à chaud ; exportSvg / getDiagramSvg les résolvent (SVG autonome, sans var()) ; toSvg les reçoit par l'option palette"
+  variables:
+    --urban-sequence-font-family: "police (palette.fontFamily) — défaut system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+    --urban-sequence-text: "textes, flèches (palette.text) — défaut #13232e"
+    --urban-sequence-muted: "textes secondaires (palette.muted) — défaut #64727b"
+    --urban-sequence-accent: "numéros, étiquettes de blocs, sélection (palette.accent) — défaut #0f5c55"
+    --urban-sequence-surface: "fond des boîtes (palette.surface) — défaut #ffffff"
+    --urban-sequence-border: "contour des boîtes (palette.border) — défaut #b9c7cc"
+    --urban-sequence-note-background: "fond des notes (palette.noteFill) — défaut #fdf6d8"
+    --urban-sequence-note-border: "contour des notes (palette.noteBorder) — défaut #d6c47e"
+    --urban-sequence-activation-background: "fond des barres d'activation (palette.activationFill) — défaut : la valeur de --urban-sequence-surface (depuis 1.1.0)"
+    --urban-sequence-activation-border: "contour des barres d'activation (palette.activationBorder) — défaut : la valeur de --urban-sequence-text ; une barre sélectionnée garde le contour accent, plus épais (depuis 1.1.0)"
+
 codes_erreur:
   PARSE_ERROR: Mermaid invalide (line renseignée) — le texte est conservé, le dessin affiche l'erreur
   NOT_SEQUENCE: le texte n'est pas un sequenceDiagram

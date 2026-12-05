@@ -4,6 +4,23 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 1.1.0 — 2026-12-05
+
+Barres d'activation colorables par l'hôte (ajout au contrat, nouvelle
+section `theme` qui liste aussi les variables existantes) :
+
+- `--urban-sequence-activation-background` : fond des barres ;
+  défaut, la valeur de `--urban-sequence-surface` ;
+- `--urban-sequence-activation-border` : leur contour ; défaut, la
+  valeur de `--urban-sequence-text` ;
+- sans ces variables, rendu identique à la version 1.0 ; une barre
+  sélectionnée garde le contour `accent`, plus épais ;
+- prises en compte à chaud, résolues par `exportSvg` /
+  `getDiagramSvg` ; `toSvg` les reçoit par `palette.activationFill` /
+  `palette.activationBorder` ;
+- démonstration : le thème « Ossie » colore les barres (exemple
+  « Constructions »).
+
 ## 1.0.2 — 2026-12-04
 
 Geste du message vers lui-même plus facile (contrat :

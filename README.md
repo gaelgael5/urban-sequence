@@ -243,11 +243,17 @@ urban-sequence {
   --urban-sequence-border: #b9c7cc;
   --urban-sequence-note-background: #fdf6d8;
   --urban-sequence-note-border: #d6c47e;
+  /* barres d'activation (depuis 1.1.0) ; défaut : surface et text */
+  --urban-sequence-activation-background: #ffffff;
+  --urban-sequence-activation-border: #13232e;
 }
 ```
 
 Sans variable, l'apparence par défaut — sobre, cohérente avec
-`urban-dmn`. `getDiagramSvg()` rend un SVG autonome avec le thème
+`urban-dmn`. Les barres d'activation suivent `surface` (fond) et
+`text` (contour) tant que leurs variables ne sont pas posées ; une
+barre sélectionnée garde le contour `accent`. Liste complète et
+défauts : section `theme` de [`docs/contrat.yaml`](docs/contrat.yaml). `getDiagramSvg()` rend un SVG autonome avec le thème
 résolu.
 
 ## Développement
