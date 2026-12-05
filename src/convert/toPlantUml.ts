@@ -79,8 +79,24 @@ function aliasOf(id: string): string {
   return word === '' ? '_' : word;
 }
 
-function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[]):
-  void {
+/** Ce que l'export PlantUML n'a pas pu traduire exactement (export
+ * standard : counts.skipped et warnings). */
+export interface PlantUmlReport {
+  /** Messages sans pointe (`->`, `-->`), écrits avec pointe. */
+  approximatedArrows: string[];
+  /** Zones `rect` écrites en `group` (couleur perdue). */
+  approximatedBlocks: string[];
+  /** Lignes Mermaid non converties, écrites en commentaire. */
+  skippedLines: string[];
+}
+
+interface Emit {
+  withIds: boolean;
+  report: PlantUmlReport | null;
+}
+
+function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[],
+  emit: Emit): void {
   for (const row of rows) {
     if (row.kind === 'activation') {
       out.push(`${ indent }${ row.action } ${ aliasOf(row.participant) }`);
@@ -92,12 +108,18 @@ function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[]):
         out.push(`${ indent }${ text }`);
       } else {
         out.push(`${ indent }' [non converti] ${ text }`);
+        emit.report?.skippedLines.push(text);
       }
       continue;
     }
-    out.push(`${ indent }' @${ row.item.id }`);
+    if (emit.withIds) {
+      out.push(`${ indent }' @${ row.item.id }`);
+    }
     if (row.kind === 'message') {
       const { from, to, arrow, label } = row.item;
+      if (arrow === 'solid' || arrow === 'dotted') {
+        emit.report?.approximatedArrows.push(row.item.id);
+      }
       // raccourcis d'activation : `+` (active la cible) → `++`, `-`
       // (désactive l'émetteur) → `--`
       const shortcut = (row.activation.includes('+') ? ' ++' : '')
@@ -114,11 +136,14 @@ function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[]):
     } else {
       const type = row.item.type;
       const keyword = type === 'rect' ? 'group' : type;
+      if (type === 'rect') {
+        emit.report?.approximatedBlocks.push(row.item.id);
+      }
       row.branches.forEach((branch, index) => {
         const word = index === 0 ? keyword : (BRANCH[type] ?? 'else');
         const label = escapePlantUml(branch.label).trim();
         out.push(`${ indent }${ word }${ label === '' ? '' : ` ${ label }` }`);
-        rowsToPlantUml(branch.rows, indent + '  ', out);
+        rowsToPlantUml(branch.rows, indent + '  ', out, emit);
       });
       out.push(`${ indent }end`);
     }
@@ -188,8 +213,11 @@ function mergeSameTickActivations(lines: string[]): string[] {
   return out.filter((_line, index) => !removed.has(index));
 }
 
-/** PlantUML d'un modèle de rendu (interne : partagé avec l'élément). */
-export function plantUmlOfModel(model: RenderModel): string {
+/** PlantUML d'un modèle de rendu (interne : partagé avec l'élément).
+ * `withIds` (défaut true) écrit les identifiants en commentaires
+ * `' @id` ; `report` reçoit ce qui n'a pas été traduit exactement. */
+export function plantUmlOfModel(model: RenderModel,
+  options: { withIds?: boolean; report?: PlantUmlReport } = {}): string {
   const out = [ '@startuml' ];
   if (model.title !== null) {
     out.push(`title ${ escapePlantUml(model.title) }`);
@@ -210,7 +238,8 @@ export function plantUmlOfModel(model: RenderModel): string {
       out.push(`' icône : ${ icon }`); // pas d'équivalent PlantUML
     }
   }
-  rowsToPlantUml(model.rows, '', out);
+  rowsToPlantUml(model.rows, '', out,
+    { withIds: options.withIds ?? true, report: options.report ?? null });
   out.push('@enduml');
   return mergeSameTickActivations(out).join('\n') + '\n';
 }

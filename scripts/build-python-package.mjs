@@ -1,6 +1,6 @@
 /**
  * Assembles the Python package: builds the JS and CSS, emits the
- * TypeScript declarations, copies everything under
+ * TypeScript declarations and the export capabilities, copies everything under
  * python/urban_sequence/static and aligns the Python version on
  * package.json.
  *
@@ -40,6 +40,13 @@ try {
 cpSync(
   join(ROOT, 'dist/urban-sequence.css'),
   join(staticDir, 'urban-sequence.css'));
+
+// capacités d'export (standard urban-*), même contenu que
+// getExportCapabilities() : un serveur annonce les formats sans
+// navigateur
+cpSync(
+  join(ROOT, 'dist/export-capabilities.json'),
+  join(staticDir, 'export-capabilities.json'));
 
 // TypeScript types of the contract, for the host front
 cpSync(join(ROOT, 'dist/types'), join(staticDir, 'types'), { recursive: true });

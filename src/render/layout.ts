@@ -24,7 +24,9 @@ import {
 
 export const FONT_SIZE = 13;
 export const LINE_H = 17;
-const MARGIN = 16;
+/** Marge propre de la mise en page, autour du dessin (export : la
+ * marge demandée s'y substitue). */
+export const MARGIN = 16;
 const BOX_PAD_X = 12;
 const MSG_MAX_W = 280;
 const NOTE_MAX_W = 220;

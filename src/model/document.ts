@@ -247,35 +247,49 @@ export class SequenceDocument {
     this.#modified = true;
   }
 
-  /** Le Mermaid courant, avec ou sans les commentaires « %% @id »
-   * (contrat : exportMermaid — withIds=false pour coller le
-   * diagramme dans un outil tiers). */
-  /** Mermaid à exporter, lisible par Mermaid 11 (version annoncée) :
-   * un libellé contenant « ; » est réécrit (`#59;`) ; `types` (alias →
+  /** Mermaid à exporter, lisible par Mermaid 11 (version annoncée),
+   * avec ou sans les commentaires « %% @id » (contrat : exportMermaid
+   * — withIds=false pour coller le diagramme dans un outil tiers) : un
+   * libellé contenant « ; » est réécrit (`#59;`) ; `types` (alias →
    * type Mermaid 11) écrit `@{ "type" : … }` sur ces participants
    * (déclarés au besoin). Le document courant n'est pas modifié. */
   exportMermaid(withIds = true,
     options: { types?: ReadonlyMap<string, string> } = {}): string {
+    return this.exportMermaidReport(withIds, options).text;
+  }
+
+  /** Comme exportMermaid ; `stripConfig` retire la configuration
+   * Mermaid 11 des participants (`participant A@{ … }`, inconnue de
+   * Mermaid 10 — le participant reste, en boîte ordinaire) et rend
+   * les participants concernés (export standard, version 10). */
+  exportMermaidReport(withIds = true,
+    options: {
+      types?: ReadonlyMap<string, string>;
+      stripConfig?: boolean;
+    } = {}): { text: string; removedConfigs: string[] } {
     let text = this.write();
+    const removedConfigs: string[] = [];
     const parsed = parseSequence(text);
     if (parsed.ok) {
       const copy = new SequenceDocument(parsed, this.getExtend());
-      if (copy.#prepareForMermaid(options.types ?? new Map())) {
+      if (copy.#prepareForMermaid(options.types ?? new Map(),
+        options.stripConfig === true ? removedConfigs : null)) {
         text = copy.write();
       }
     }
-    if (withIds) {
-      return text;
+    if (!withIds) {
+      text = text.split('\n')
+        .filter((line) => !ID_COMMENT_RE.test(line))
+        .join('\n');
     }
-    return text.split('\n')
-      .filter((line) => !ID_COMMENT_RE.test(line))
-      .join('\n');
+    return { text, removedConfigs };
   }
 
   /** Marque à réécrire ce que Mermaid 11 refuserait (« ; » dans un
    * texte) et pose les types de participants ; rend true si quelque
    * chose change. */
-  #prepareForMermaid(types: ReadonlyMap<string, string>): boolean {
+  #prepareForMermaid(types: ReadonlyMap<string, string>,
+    stripConfig: string[] | null): boolean {
     let changed = false;
     this.#walk(this.#nodes, (node) => {
       if ((node.kind === 'message' || node.kind === 'participant')
@@ -305,6 +319,16 @@ export class SequenceDocument {
         node.dirty = true;
         changed = true;
       }
+    }
+    if (stripConfig !== null) {
+      this.#walk(this.#nodes, (node) => {
+        if (node.kind === 'participant' && node.config !== undefined) {
+          delete node.config;
+          node.dirty = true;
+          changed = true;
+          stripConfig.push(node.alias);
+        }
+      });
     }
     if (changed) {
       this.#modified = true;
@@ -337,7 +361,7 @@ export class SequenceDocument {
           out.push(node.dirty
             ? `${ node.indent }${ node.keyword } ${ node.alias }`
               + `${ node.config ?? '' }`
-              + (node.label === node.alias && node.config !== undefined
+              + (node.label === node.alias
                 ? '' : ` as ${ encodeText(node.label) }`)
             : node.raw);
           break;

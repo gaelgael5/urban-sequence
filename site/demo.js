@@ -666,6 +666,113 @@ export async function wire(mod, { fixturesBase }) {
         editor.exportMermaid({ withIds: false, withTypes: true }),
         'text/plain');
     });
+  // Export selon le standard urban-* : la fenêtre ne connaît pas le
+  // composant, elle se construit depuis getExportCapabilities() (ce
+  // que ferait un hôte comme Ossie) et produit par exportDiagram().
+  const exportPanel = document.getElementById('panneau-export');
+  const exportChoice = document.getElementById('export-choix');
+  const exportOptions = document.getElementById('export-options');
+  const exportReport = document.getElementById('export-compte-rendu');
+  const capabilities = await editor.getExportCapabilities();
+  const select = (label, choices, onChange) => {
+    const wrap = document.createElement('label');
+    wrap.textContent = label + ' ';
+    const input = document.createElement('select');
+    for (const choice of choices) {
+      input.add(new Option(choice.label, choice.id));
+    }
+    input.addEventListener('change', () => onChange?.());
+    wrap.appendChild(input);
+    exportChoice.appendChild(wrap);
+    return input;
+  };
+  const formatInput = select('Format', capabilities.formats,
+    () => showFormat());
+  let genreInput;
+  let versionInput;
+  let optionInputs = [];
+  const currentFormat = () => capabilities.formats
+    .find((format) => format.id === formatInput.value);
+  function showFormat() {
+    const format = currentFormat();
+    genreInput?.parentElement.remove();
+    versionInput?.parentElement.remove();
+    genreInput = select('Genre', format.genres);
+    versionInput = select('Version', format.versions);
+    exportOptions.textContent = '';
+    optionInputs = format.options.map((option) => {
+      const wrap = document.createElement('label');
+      let input;
+      if (option.type === 'enum') {
+        input = document.createElement('select');
+        for (const value of option.values) {
+          input.add(new Option(value.label, value.id));
+        }
+        input.value = option.default;
+      } else {
+        input = document.createElement('input');
+        if (option.type === 'boolean') {
+          input.type = 'checkbox';
+          input.checked = option.default;
+        } else if (option.type === 'number') {
+          input.type = 'number';
+          input.min = option.min ?? '';
+          input.max = option.max ?? '';
+          input.step = 'any';
+          input.value = option.default;
+          input.style.width = '5em';
+        } else {
+          input.value = option.default;
+          input.style.width = '7em';
+        }
+      }
+      if (option.type === 'boolean') {
+        wrap.append(input, ' ' + option.label);
+      } else {
+        wrap.append(option.label + ' ', input);
+      }
+      exportOptions.appendChild(wrap);
+      return { option, input };
+    });
+  }
+  showFormat();
+  document.getElementById('exporter').addEventListener('click', () => {
+    exportPanel.hidden = !exportPanel.hidden;
+  });
+  document.getElementById('export-fermer').addEventListener('click', () => {
+    exportPanel.hidden = true;
+  });
+  document.getElementById('export-lancer')
+    .addEventListener('click', async () => {
+      const options = {};
+      for (const { option, input } of optionInputs) {
+        options[option.id] = option.type === 'boolean' ? input.checked
+          : option.type === 'number' ? Number(input.value) : input.value;
+      }
+      exportReport.textContent = '';
+      const say = (text) => {
+        const line = document.createElement('div');
+        line.textContent = text;
+        exportReport.appendChild(line);
+      };
+      try {
+        const result = await editor.exportDiagram({
+          format: formatInput.value, genre: genreInput.value,
+          version: versionInput.value, options
+        });
+        download(result.filename, result.content, result.mediaType);
+        const list = (counts) => Object.entries(counts)
+          .map(([ key, n ]) => `${ key } ${ n }`).join(', ') || 'rien';
+        say(`${ result.filename } — exportés : ${ list(result.counts.exported) }`
+          + ` ; sautés : ${ list(result.counts.skipped) }`);
+        for (const warning of result.warnings) {
+          say(`[${ warning.code }] ${ warning.message }`);
+        }
+      } catch (error) {
+        say(`[${ error.code ?? 'erreur' }] ${ error.message }`);
+      }
+    });
+
   const importPanel = document.getElementById('panneau-import');
   const importWarnings =
     document.getElementById('import-avertissements');
@@ -873,7 +980,9 @@ export async function wire(mod, { fixturesBase }) {
       '--urban-sequence-text': '#13232e',
       '--urban-sequence-border': '#c3d2d5',
       '--urban-sequence-note-background': '#eef3f4',
-      '--urban-sequence-note-border': '#c3d2d5'
+      '--urban-sequence-note-border': '#c3d2d5',
+      '--urban-sequence-activation-background': '#dcf1ee',
+      '--urban-sequence-activation-border': '#0b6e6a'
     }
   };
   const VARIABLES = [ ...new Set(
