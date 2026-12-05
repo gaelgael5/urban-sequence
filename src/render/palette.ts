@@ -80,9 +80,20 @@ export function livePalette(): Palette {
   return out;
 }
 
+/** Style où lire les variables : calculé si l'élément est dans la
+ * page (masqué compris) ; sinon — élément jamais attaché, sans style
+ * calculé — ses styles en ligne. */
+function styleOf(element: Element): Pick<CSSStyleDeclaration,
+  'getPropertyValue'> {
+  if (element.isConnected) {
+    return getComputedStyle(element);
+  }
+  return (element as HTMLElement).style ?? getComputedStyle(element);
+}
+
 /** Palette résolue sur un élément : pour un SVG autonome. */
 export function resolvedPalette(element: Element): Palette {
-  const style = getComputedStyle(element);
+  const style = styleOf(element);
   const out = {} as Palette;
   for (const key of Object.keys(VARIABLES) as BaseKey[]) {
     const value = style.getPropertyValue(VARIABLES[key]).trim();
@@ -99,7 +110,7 @@ export function resolvedPalette(element: Element): Palette {
 
 /** La famille de police effective d'un élément (pour la mesure). */
 export function effectiveFontFamily(element: Element): string {
-  const style = getComputedStyle(element);
+  const style = styleOf(element);
   const variable = style
     .getPropertyValue('--urban-sequence-font-family').trim();
   return variable === '' ? DEFAULTS.fontFamily : variable;

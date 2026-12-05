@@ -15,6 +15,7 @@ import {
   ACTIVATION_W,
   FONT_SIZE,
   LINE_H,
+  MARGIN,
   type Layout,
   type MessageShape
 } from './layout.ts';
@@ -185,6 +186,9 @@ export function renderSvg(
     icons?: ReadonlyMap<string, PreparedIcon>;
     /** Rang (dans layout.activations) de la barre sélectionnée. */
     selectedActivation?: number | null;
+    /** Export selon le standard : marge (px, à la place de la marge
+     * propre de la mise en page) et fond (null : transparent). */
+    frame?: { margin: number; background: string | null };
   } = {}
 ): string {
   if (options.exportMode) {
@@ -205,10 +209,16 @@ export function renderSvg(
   const actorExtra = layout.lifelineTop - layout.headerY
     - layout.columns[0].boxH;
 
+  // cadre : la marge demandée remplace la marge propre (MARGIN) en
+  // élargissant (ou resserrant) la viewBox, coordonnées inchangées
+  const shift = options.frame === undefined ? 0 : options.frame.margin - MARGIN;
+  const frameW = layout.width + 2 * shift;
+  const frameH = layout.height + 2 * shift;
   out.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${ layout.width * scale }" `
-    + `height="${ layout.height * scale }" `
-    + `viewBox="0 0 ${ layout.width } ${ layout.height }" `
+    '<svg xmlns="http://www.w3.org/2000/svg" '
+    + (options.exportMode ? 'version="1.1" ' : '')
+    + `width="${ frameW * scale }" height="${ frameH * scale }" `
+    + `viewBox="${ -shift } ${ -shift } ${ frameW } ${ frameH }" `
     + `font-family="${ esc(palette.fontFamily) }" `
     + `font-size="${ FONT_SIZE }">`);
 
@@ -281,6 +291,12 @@ export function renderSvg(
     + `g.us-selected .us-actor-figure circle{`
     + `stroke:${ palette.accent };stroke-width:2;}`
     + '</style>');
+
+  if (options.frame !== undefined && options.frame.background !== null) {
+    out.push(`<rect class="us-background" x="${ -shift }" y="${ -shift }" `
+      + `width="${ frameW }" height="${ frameH }" `
+      + `fill="${ esc(options.frame.background) }"/>`);
+  }
 
   if (layout.title !== null) {
     out.push(

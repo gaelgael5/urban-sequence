@@ -4,6 +4,38 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 1.2.0 — 2026-12-05
+
+Exports selon le standard urban-* (version 1) — ajout au contrat
+(`import_export.standard`), rien de retiré :
+
+- `getExportCapabilities()` : ce que le composant sait exporter, avant
+  tout chargement et sur un élément jamais attaché ;
+- `exportDiagram(request)` : `svg` (1.1), `png` (1.2, nouveau),
+  `mermaid` (11 ou 10), `plantuml` (1.2023+), avec options (`margin`,
+  `background`, `theme`, `scale`, `withIds`, `withTypes`), nom de
+  fichier, compteurs et avertissements ; refus par `ExportError`
+  (`EXPORT_FORMAT_UNKNOWN`, `EXPORT_OPTION_INVALID`,
+  `EXPORT_NO_DOCUMENT`…), jamais de repli sur le défaut ;
+- PNG : rastérisation du SVG hors page, dimensions = dessin ×
+  `scale`, fond blanc par défaut ou transparent, mêmes octets d'un
+  appel à l'autre ;
+- Mermaid 10 : la configuration `participant A@{ … }` est retirée,
+  comptée et signalée ;
+- PlantUML : flèches sans pointe, zones `rect` et lignes non
+  converties comptées et signalées ;
+- export calculé depuis le modèle : même contenu pour un élément
+  jamais attaché, masqué ou hors écran ; aucun effet de bord ;
+- fonction pure `exportDocument(input, request, options)` ;
+- paquet Python : `export-capabilities.json`, identique à
+  `getExportCapabilities()` (vérifié par le test de fumée du paquet),
+  servi par `mount` ;
+- `exportSvg()` et `toSvg()` portent désormais `version="1.1"` sur la
+  racine ; sur un élément jamais attaché, ils lisent le thème dans
+  ses styles en ligne ;
+- démonstration : bouton « Exporter… », fenêtre construite depuis
+  `getExportCapabilities()`.
+
 ## 1.1.0 — 2026-12-05
 
 Barres d'activation colorables par l'hôte (ajout au contrat, nouvelle

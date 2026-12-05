@@ -49,7 +49,8 @@ et `/api/sequence/urban-sequence.css`, puis utilise l'élément :
 ```
 
 Les déclarations TypeScript du contrat sont servies sous
-`/api/sequence/types/`.
+`/api/sequence/types/`, et les capacités d'export (standard urban-*)
+dans `/api/sequence/export-capabilities.json`.
 
 L'écart minimal entre deux participants voisins se règle par
 l'attribut `participant-gap` (px, 42 par défaut) :
@@ -161,6 +162,50 @@ composant ne l'embarque pas).
   `collections`, `boundary`, `control`, `entity`) en
   `participant A@{ "type" : "database" }` ; les autres icônes restent
   dans l'annexe. Cette syntaxe est relue et conservée.
+
+## Exports selon le standard urban-*
+
+Le composant suit le standard d'export commun aux composants
+`urban-*` (version 1) : un hôte découvre les formats sans connaître
+le composant, puis produit le fichier en un appel.
+
+```js
+const caps = await element.getExportCapabilities();
+// { standard: '1', component: { name, version }, formats: [svg, png, mermaid, plantuml] }
+const result = await element.exportDiagram({
+  format: 'png',                 // svg | png | mermaid | plantuml
+  options: { scale: 2, background: 'transparent' }
+});
+// result.content : string (svg, mermaid, plantuml) ou Uint8Array (png)
+// result.filename, result.counts { exported, skipped }, result.warnings
+```
+
+| Format | Genre | Versions | Options |
+|---|---|---|---|
+| `svg` | `diagram` | `1.1` | `margin` (20), `background` (`#ffffff`), `theme` (`light` / `current`) |
+| `png` | `diagram` | `1.2` | `scale` (2, de 1 à 4), `margin`, `background`, `theme` |
+| `mermaid` | `sequenceDiagram` | `11`, `10` | `withIds` (false), `withTypes` (false) |
+| `plantuml` | `sequence` | `1.2023+` | `withIds` (false) |
+
+- L'export se calcule depuis le modèle : il marche sur un élément
+  jamais mis dans la page, masqué ou hors écran, sans rien changer
+  (ni sélection, ni vue, ni zoom, aucun événement).
+- Une valeur inconnue (format, genre, version, option) est refusée
+  avec une `ExportError` (`err.code` : `EXPORT_FORMAT_UNKNOWN`,
+  `EXPORT_OPTION_INVALID`…), jamais remplacée par le défaut. Aucun
+  document : `EXPORT_NO_DOCUMENT`.
+- Ce qui ne se traduit pas est compté (`counts.skipped`) et signalé
+  (`warnings`) : configuration `participant A@{ … }` retirée en
+  Mermaid 10, icônes sans équivalent, flèches sans pointe et zones
+  `rect` approchées en PlantUML…
+- Côté serveur, le paquet Python publie la même description dans
+  `export-capabilities.json` (servi par `mount`).
+- Sans élément : `exportDocument({ mermaid, extend }, request)`, mêmes
+  requête, résultat et erreurs.
+
+Détail des règles : section `import_export.standard` de
+[`docs/contrat.yaml`](docs/contrat.yaml). `exportSvg()`,
+`exportMermaid()`, `exportPlantUml()` et `toSvg()` restent, inchangés.
 
 ## Export SVG
 

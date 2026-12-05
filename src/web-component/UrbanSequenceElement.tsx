@@ -24,11 +24,19 @@ import {
 import {
   ERROR_EVENT,
   UrbanSequenceError,
-  type ErrorDetail
+  type ErrorDetail,
+  type UrbanSequenceErrorCode
 } from '../errors.ts';
 import { fromPlantUml } from '../convert/fromPlantUml.ts';
 import { plantUmlOfModel } from '../convert/toPlantUml.ts';
 import { svgOfModel } from '../convert/toSvg.ts';
+import type {
+  ExportCapabilities,
+  ExportRequest,
+  ExportResult
+} from '../contract/exportTypes.ts';
+import { exportCapabilities } from '../export/capabilities.ts';
+import { runExport, type ExportSource } from '../export/exportDiagram.ts';
 import {
   MERMAID_PARTICIPANT_TYPES,
   SequenceDocument,
@@ -4292,6 +4300,39 @@ export class UrbanSequenceElement extends HTMLElement {
       ?? { title: null, autonumber: false, participants: [], rows: [] };
     return Promise.resolve(svgOfModel(model, resolvedPalette(this),
       this.participantGap, this.#icons));
+  }
+
+  /** Ce que le composant sait exporter (standard d'export urban-*,
+   * contrat : getExportCapabilities) : statique, disponible avant tout
+   * chargement et sur un élément jamais attaché. */
+  getExportCapabilities(): Promise<ExportCapabilities> {
+    return Promise.resolve(exportCapabilities(__URBAN_SEQUENCE_VERSION__));
+  }
+
+  /** Produit un export du diagramme (standard d'export urban-*,
+   * contrat : exportDiagram) : calculé depuis le modèle, jamais depuis
+   * le dessin affiché ; sans effet de bord ni événement. Rejette avec
+   * une ExportError (code du standard). */
+  exportDiagram(request: ExportRequest): Promise<ExportResult> {
+    let source: ExportSource;
+    if (this.#doc !== null) {
+      source = { kind: 'document', doc: this.#doc };
+    } else if (this.#state.kind === 'error') {
+      source = {
+        kind: 'invalid',
+        // seul un texte illisible laisse l'état en erreur
+        error: new UrbanSequenceError(
+          this.#state.code as UrbanSequenceErrorCode, this.#state.message,
+          { line: this.#state.line })
+      };
+    } else {
+      source = { kind: 'none' };
+    }
+    return runExport(source, request, {
+      palette: resolvedPalette(this),
+      participantGap: this.participantGap,
+      icons: this.#icons
+    });
   }
 
   /**

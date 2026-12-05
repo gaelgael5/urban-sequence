@@ -6,9 +6,11 @@
  * `urban_sequence.mount(app, "/api/sequence")`.
  *
  * Vérifie : l'élément <urban-sequence> se définit, le texte d'attente
- * s'affiche dans le Shadow DOM, aucune erreur console, et aucun
+ * s'affiche dans le Shadow DOM, aucune erreur console, aucun
  * avertissement de développement de React (les dépendances tournent
- * en production).
+ * en production), et getExportCapabilities() rend exactement le
+ * fichier jumeau export-capabilities.json (standard d'export urban-*),
+ * y compris sur un élément jamais attaché.
  *
  * Usage : node scripts/smoke-package.mjs [dist]
  */
@@ -32,7 +34,7 @@ const PAGE = `<!doctype html>
 
 const MIME = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.map': 'application/json'
+  '.map': 'application/json', '.json': 'application/json'
 };
 
 const server = http.createServer((request, response) => {
@@ -109,6 +111,20 @@ server.listen(0, async () => {
     } else {
       check('le texte d’attente s’affiche dans le Shadow DOM', false);
     }
+
+    const capabilities = await page.evaluate(async () => {
+      const file = await (await fetch('/export-capabilities.json')).json();
+      const detached = document.createElement('urban-sequence');
+      const fromElement = await detached.getExportCapabilities();
+      return { same: JSON.stringify(file) === JSON.stringify(fromElement),
+        version: fromElement.component.version };
+    });
+    const { version } = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    check('export-capabilities.json = getExportCapabilities() (élément '
+      + 'jamais attaché)', capabilities.same);
+    check(`capacités d’export à la version du paquet (${ version })`,
+      capabilities.version === version);
 
     await page.waitForTimeout(1000);
     check('aucun avertissement de développement (React en production)',

@@ -44,6 +44,7 @@
           <button id="export-sans-ids">.mmd sans ids</button>
           <button id="dl-svg" title="exportSvg()">.svg</button>
           <button id="dl-puml" title="exportPlantUml()">.puml</button>
+          <button id="exporter" title="getExportCapabilities() + exportDiagram()">Exporter…</button>
           <span class="sep">Import :</span>
           <button id="importer">Importer Mermaid…</button>
           <button id="renommer" title="update → urban-sequence-change">Renommer le 1er message</button>
@@ -92,6 +93,18 @@
             <button type="button" id="import-fermer">Fermer</button>
           </div>
           <div id="import-avertissements" class="messages"></div>
+        </div>
+        <div id="panneau-export" class="fiche" hidden>
+          <strong>Exporter selon le standard urban-* : formats, versions et
+            options lus dans getExportCapabilities(), fichier produit par
+            exportDiagram()</strong>
+          <div class="actions" id="export-choix"></div>
+          <div class="actions" id="export-options"></div>
+          <div class="actions">
+            <button type="button" id="export-lancer">Exporter</button>
+            <button type="button" id="export-fermer">Fermer</button>
+          </div>
+          <div id="export-compte-rendu" class="messages"></div>
         </div>
       </div>
       <urban-sequence id="editeur"></urban-sequence>

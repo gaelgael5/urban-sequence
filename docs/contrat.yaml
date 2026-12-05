@@ -20,6 +20,7 @@ livraison:
   urban-sequence.js: module ES ; son import définit l'élément <urban-sequence> (sauf s'il l'est déjà)
   urban-sequence.css: feuille du composant, chargée à côté du module
   types/: déclarations TypeScript (forme machine de ce contrat)
+  export-capabilities.json: capacités d'export (import_export.standard), identiques à getExportCapabilities() — publié aussi dans le paquet Python (static/), servi par mount (depuis 1.2.0)
   paquet_python:
     nom: urban-sequence
     api: urban_sequence.mount(app, path="/api/sequence")   # sert les trois artefacts depuis FastAPI / Starlette
@@ -141,6 +142,8 @@ methodes:
   "exportMermaid({ withIds, withTypes })": "→ string, lisible par Mermaid 11 — withIds=false retire les commentaires %% @id (défaut true) ; withTypes=true écrit @{ \"type\" : … } pour les participants dont l'icône porte le nom d'un type Mermaid 11 (database, queue, collections, boundary, control, entity ; défaut false)"
   "exportPlantUml()": "→ string — @startuml … @enduml"
   "exportSvg()": "→ Promise<string> — SVG autonome (styles intégrés), lisible hors du composant"
+  "getExportCapabilities()": "→ Promise<ExportCapabilities> — ce que le composant sait exporter (standard urban-*, voir import_export.standard) ; statique, avant tout chargement, élément attaché ou non (depuis 1.2.0)"
+  "exportDiagram(request)": "→ Promise<ExportResult> — produit un export (standard urban-*, voir import_export.standard) ; rejet : ExportError (depuis 1.2.0)"
   "setAutonumber(value)": "false | true | { start, step }"
   # zoom (voir comportements.zoom) — n'émettent pas urban-sequence-change
   "zoomIn()": "palier suivant (25, 50, 75, 100, 125, 150, 200, 300, 400 %)"
@@ -279,7 +282,7 @@ comportements:
 # ---------------------------------------------------------------------------
 import_export:
   principe: le Mermaid reste le seul format stocké ; PlantUML et SVG sont des conversions
-  fonctions_pures: "les conversions sont aussi exportées par le module, sans élément : fromPlantUml(text), toPlantUml(mermaid), toSvg(mermaid)"
+  fonctions_pures: "les conversions sont aussi exportées par le module, sans élément : fromPlantUml(text), toPlantUml(mermaid), toSvg(mermaid), exportDocument({ mermaid, extend? }, request, { palette?, participantGap?, icons? }) → Promise<ExportResult> (mêmes requête, résultat et erreurs que exportDiagram ; Mermaid illisible → EXPORT_FAILED, depuis 1.2.0)"
   import_mermaid: "tolérant : les constructions non éditables sont conservées telles quelles (lignes inconnues)"
   mermaid: "version compatible : Mermaid 11 (vérifiée en test avec 11.17.2) ; un « ; » dans un texte est écrit #59; (Mermaid le refuse brut), les codes numériques #nn; sont décodés dans le modèle ; la configuration participant A@{ … } est lue et conservée ; un texte chargé tel quel est réécrit sans perte, exportMermaid rend toujours un texte valide"
   import_plantuml:
@@ -287,6 +290,35 @@ import_export:
     non_couvert: "chaque construction non convertie produit un avertissement (ligne, motif), jamais une perte silencieuse"
   export_plantuml: "aller-retour non garanti sans perte : les identifiants sont écrits en commentaires ' @id"
   export_svg: même rendu que le composant, sans interactivité, styles intégrés
+  standard:
+    reference: "STANDARD — Export des composants web urban-*, version 1 (docflow globals, b86658f8-85fa-4d63-9a8f-f300aa492ffc) ; depuis 1.2.0. Les méthodes exportSvg, exportMermaid, exportPlantUml et toSvg restent, inchangées"
+    types: "ExportCapabilities, ExportFormat, ExportOptionSpec, ExportRequest, ExportResult, ExportWarning, ExportErrorCode et la classe ExportError, exportés par le module (types/contract/exportTypes.d.ts, types/errors.d.ts)"
+    capacites: "standard '1', component { name: urban-sequence, version: celle du paquet }, quatre formats de portée document (une requête ignore view) — la réponse ne dépend ni du document ni de l'écran"
+    formats:
+      svg: "genre diagram, version 1.1 ; options margin (px, 0–200, défaut 20 : remplace la marge propre de 16 px), background (couleur CSS ou transparent, défaut #ffffff), theme (light : couleurs par défaut du composant, police de l'élément ; current : thème de l'hôte — défaut light) ; contenu : en-tête XML + SVG autonome (version 1.1, styles intégrés, sans var(), police terminée par une famille générique, sans repères d'édition) ; { theme: current, background: transparent, margin: 16 } rend l'en-tête XML suivi de exportSvg()"
+      png: "genre diagram, version 1.2 ; options scale (densité, 1–4, défaut 2), margin, background, theme comme svg ; contenu Uint8Array : rastérisation du SVG, dimensions = dessin (marge comprise) × scale arrondies, fond transparent → canal alpha, mêmes octets d'un appel à l'autre ; au-delà de 16384 px de côté → EXPORT_FAILED"
+      mermaid: "genre sequenceDiagram, versions 11 (défaut) et 10 ; options withIds (défaut false : sans %% @id), withTypes (défaut false, version 11 seulement : comme exportMermaid) ; en 10, la configuration participant A@{ … } est retirée (boîte ordinaire)"
+      plantuml: "genre sequence, version 1.2023+ ; option withIds (défaut false : sans ' @id) ; contenu : celui de exportPlantUml"
+    comptes: "counts.exported / counts.skipped par catégorie : participant, message, note, block, activation (barres ouvertes), line (ligne non reconnue), icon (icône dessinée — présente au catalogue icons), participantConfig ; seules les catégories non nulles figurent. L'annexe (descriptions, références) n'est dans aucun format : elle n'est pas comptée"
+    avertissements:
+      EXPORT_EMPTY: diagramme vide — fichier valide, compteurs vides
+      EXPORT_PARTICIPANT_CONFIG_REMOVED: "Mermaid 10 : configuration participant A@{ … } retirée (itemId = le participant)"
+      EXPORT_ICON_SKIPPED: "icône sans équivalent dans le format (Mermaid sans type correspondant, PlantUML) ; itemId = le participant"
+      EXPORT_ARROW_APPROXIMATED: "PlantUML : flèche sans pointe écrite avec pointe (itemId = le message)"
+      EXPORT_BLOCK_APPROXIMATED: "PlantUML : zone rect écrite en group, couleur perdue (itemId = le bloc)"
+      EXPORT_LINE_SKIPPED: "PlantUML : ligne Mermaid non convertie, gardée en commentaire"
+      EXPORT_FONT_FALLBACK: "PNG : la première police est une police chargée par la page, invisible dans l'image : rendu avec la police de repli"
+    erreurs:
+      EXPORT_FORMAT_UNKNOWN: format non annoncé (detail.requested, detail.accepted)
+      EXPORT_GENRE_UNKNOWN: genre non annoncé pour ce format
+      EXPORT_VERSION_UNKNOWN: version non annoncée pour ce format (jamais remplacée par le défaut)
+      EXPORT_OPTION_INVALID: "option inconnue du format, ou valeur hors type / hors liste / hors bornes, couleur invalide (detail.requested = l'option)"
+      EXPORT_NO_DOCUMENT: aucun document chargé
+      EXPORT_FAILED: "texte chargé illisible (cause : l'UrbanSequenceError PARSE_ERROR / NOT_SEQUENCE), PNG trop grand, échec du navigateur"
+      EXPORT_VIEW_UNKNOWN: jamais rendu (portée document)
+    hors_affichage: "calculé depuis le modèle, jamais depuis le dessin affiché : même contenu pour un élément jamais attaché à la page (thème current lu dans ses styles en ligne), masqué (display:none, visibility:hidden), hors écran ou de taille nulle"
+    sans_effet_de_bord: "ni le document, ni la sélection, ni la vue, ni le zoom ne changent ; aucun événement émis (urban-sequence-error compris : le rejet est le seul canal)"
+    nom_de_fichier: "slug du titre du diagramme ([a-z0-9-], accents retirés, 80 caractères au plus), sinon « sequence » ; extension du format"
 
 # ---------------------------------------------------------------------------
 # Hors périmètre v1
