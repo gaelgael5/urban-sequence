@@ -50,7 +50,7 @@
           <span class="sep">Recherche :</span>
           <input id="recherche" type="search" autocomplete="off"
             placeholder="nom d'un objet…"
-            title="search(texte) → [{ slug, label }] ; clic ou Entrée → select(slug)">
+            title="search(texte) → Promise<[{ cle, libelle }]> ; clic ou Entrée → select(cle)">
           <span id="resultats-recherche" class="resultats"
             aria-live="polite"></span>
         </div>
@@ -87,6 +87,10 @@
           <label class="case"><input id="delegue-factice" type="checkbox">
             Délégué textEditor fourni par l'hôte (factice, dans la
             fenêtre intégrée à la place de la zone de texte)</label>
+          <label class="case"><input id="delegue-recherche" type="checkbox">
+            Délégué search fourni par l'hôte : la recherche ajoute aux
+            participants trouvés les messages qui les relient (objets
+            reliés)</label>
         </details>
         <div id="messages" class="messages" aria-live="polite"></div>
         <div id="panneau-import" class="fiche" hidden>

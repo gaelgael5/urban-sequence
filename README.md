@@ -83,21 +83,58 @@ fenêtre intégrée, l'hôte écoute `urban-sequence-select`, appelle
 `preventDefault()` et modifie par `apply(id, patch)` — voir
 `site/demo.js` (onglet « Propriétés » de la démonstration).
 
-Pour retrouver un objet par son nom (boîte de recherche de l'hôte) :
+Pour retrouver un objet par son libellé (boîte de recherche de
+l'hôte) — mêmes noms qu'aux autres composants urban-* :
 
 ```js
-const matches = editor.search('commande');
-// → [{ slug: 'm-7f3a', label: 'Créer la commande' }, …]
-editor.select(matches[0].slug);   // sélectionne et montre l'objet
+const matches = await editor.search('commande');
+// → [{ cle: 'm-7f3a', libelle: 'Créer la commande' }, …]
+editor.select(matches[0].cle);   // sélectionne, montre l'objet → true
 ```
 
-`search` compare sans casse, accents ni espaces répétés, classe les
-noms égaux, puis commençant par le texte, puis le contenant, et ne
-change rien. `select` prend une liste d'identifiants ou un slug seul,
-fait défiler jusqu'à l'objet s'il est hors de vue (zoom inchangé) et
-n'émet pas `urban-sequence-select` : l'hôte, qui sait ce qu'il a
-sélectionné, met sa grille à jour lui-même (champ « Recherche » de la
-démonstration).
+`search` est asynchrone (avec ou sans délégué) et ne change rien. Il
+compare sans casse, accents ni espaces répétés, rend d'abord les
+libellés qui commencent par le texte, puis ceux qui le contiennent,
+par ordre alphabétique dans chaque groupe ; texte vide : tous les
+objets. Le libellé est le nom dessiné, ou la clé pour un objet sans
+nom (zone `rect`). `select` prend une clé ou une liste de clés, fait
+défiler jusqu'à la sélection si elle est hors de vue (zoom inchangé)
+et émet `urban-sequence-select` comme un clic : la grille de l'hôte
+suit d'elle-même. Clé inconnue ou aucun diagramme : `false`, rien ne
+change.
+
+Pour filtrer sur ses propres données (la carto, objets reliés
+compris), l'hôte fournit le délégué `search` : il reçoit le texte et
+**tous** les objets du diagramme — `{ cle, libelle, trouve, objet }`,
+les trouvés d'abord, `objet` étant l'Item vivant avec son `extend`
+(dont `reference`, l'objet de l'hôte) — et rend les clés à garder,
+dans l'ordre voulu (une promesse est attendue). Exemple : les
+participants reliés par un message à un participant dont l'objet de
+l'hôte a pour responsable X :
+
+```js
+editor.delegates = {
+  async search(texte, candidats) {
+    const carto = await chargerCarto();   // données de l'hôte, par clé
+    const responsableX = (cle) => {
+      const ref = candidats.find((c) => c.cle === cle)?.objet.extend.reference;
+      return ref !== undefined && carto.get(ref.cle)?.responsable === 'X';
+    };
+    const relieAX = (cle) => candidats.some(({ objet: m }) =>
+      m.kind === 'message' &&
+      ((m.from === cle && responsableX(m.to)) ||
+       (m.to === cle && responsableX(m.from))));
+    return candidats
+      .filter((c) => c.trouve && c.objet.kind === 'participant' && relieAX(c.cle))
+      .map((c) => c.cle);
+  }
+};
+```
+
+Une clé inconnue ou en double est ignorée ; si le délégué rejette,
+`search` rejette avec la même erreur ; une réponse qui n'est pas un
+tableau de chaînes donne un `TypeError`. Case « Délégué search » et
+champ « Recherche » de la démonstration.
 
 ## Gestes au dessin
 
