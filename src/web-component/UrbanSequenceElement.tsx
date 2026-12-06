@@ -14,6 +14,7 @@ import {
   type ZoomMode,
   type Item,
   type Participant,
+  type SearchMatch,
   type SelectDetail,
   type SequenceExtend,
   type SequenceModel,
@@ -36,6 +37,7 @@ import type {
   ExportResult
 } from '../contract/exportTypes.ts';
 import { exportCapabilities } from '../export/capabilities.ts';
+import { searchModel } from '../model/search.ts';
 import { runExport, type ExportSource } from '../export/exportDiagram.ts';
 import {
   MERMAID_PARTICIPANT_TYPES,
@@ -88,6 +90,11 @@ const DEFAULT_UNDO_DEPTH = 100;
  * déplacement d'un bloc de premier niveau (les deux boutons côte à
  * côte font ~40 px, le dessin a déjà sa propre marge de 16 px). */
 const MOVE_GUTTER = 32;
+/** Bornes de fit() sans argument : le dessin reste lisible (en deçà
+ * de 75 % le texte devient difficile à lire, au-delà de 150 % un petit
+ * diagramme paraît démesuré). */
+const FIT_MIN = 0.75;
+const FIT_MAX = 1.5;
 
 /** Déplacement minimal (px) pour qu'un glissement devienne un lasso
  * plutôt qu'un clic. */
@@ -177,7 +184,7 @@ interface TraceState {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-/** Vue provisoire d'un tracé, en coordonnées de la zone du dessin. */
+/** Vue provisoire d'un tracé, en coordonnées de la scène du dessin. */
 interface TraceView {
   x1: number;
   x2: number;
@@ -242,15 +249,31 @@ const COMPONENT_CSS = `
   min-width: 0;
   outline: none;
 }
+/* La zone remplit au moins la partie visible ; la scène (dessin et
+ * repères) y est centrée sur les deux axes tant qu'elle est plus
+ * petite, et la zone s'agrandit avec elle sinon (défilement depuis
+ * le bord, jamais rogné). */
 .urban-sequence-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  display: flex;
+  flex-direction: column;
 }
 .urban-sequence-diagram-zone {
   position: relative;
+  flex: 1 0 auto;
+  display: flex;
   width: max-content;
   min-width: 100%;
+}
+/* marge gauche réservée aux boutons ▲ ▼ (MOVE_GUTTER) : ils ne
+ * recouvrent pas le dessin ; la même à droite, pour que le dessin
+ * soit au milieu */
+.us-stage {
+  position: relative;
+  margin: auto;
+  padding: 0 ${ MOVE_GUTTER }px;
 }
 .us-editbar {
   flex: none;
@@ -262,11 +285,6 @@ const COMPONENT_CSS = `
   border-bottom: 1px solid var(--urban-sequence-border, #b9c7cc);
   background: var(--urban-sequence-surface, #ffffff);
   font-size: 12px;
-}
-/* marge gauche réservée aux boutons ▲ ▼ : ils ne recouvrent pas le
- * dessin (MOVE_GUTTER) */
-.urban-sequence-diagram {
-  padding-left: ${ MOVE_GUTTER }px;
 }
 .urban-sequence-diagram svg {
   display: block;
@@ -844,11 +862,10 @@ function Toolbox(props: {
 }
 
 /** Commandes de zoom de la barre du composant : − , niveau (clic :
- * 100 %), +, ajuster à la largeur, tout afficher. */
+ * 100 %), +, ajuster à la largeur, ajuster pour lire (fit()). */
 function ZoomControls(props: {
   zoom: number;
-  onZoom: (action: 'in' | 'out' | 'reset' | 'fit-width' | 'fit-all')
-    => void;
+  onZoom: (action: 'in' | 'out' | 'reset' | 'fit' | 'fit-width') => void;
 }) {
   const button = (action: Parameters<typeof props.onZoom>[0], text: string,
     label: string, disabled = false) => (
@@ -866,7 +883,7 @@ function ZoomControls(props: {
         'Revenir à 100 % (Ctrl 0)')}
       {button('in', '+', 'Agrandir (Ctrl +)', props.zoom >= ZOOM_MAX - 1e-6)}
       {button('fit-width', '↔', 'Ajuster à la largeur')}
-      {button('fit-all', '⤢', 'Tout afficher')}
+      {button('fit', '⤢', 'Ajuster pour lire')}
     </div>
   );
 }
@@ -1300,11 +1317,14 @@ function View(props: {
   history: { canUndo: boolean; canRedo: boolean };
   onUndo: () => void;
   onRedo: () => void;
-  /** Abscisse (zone) du repère de déplacement d'un participant. */
+  /** Abscisse (scène) du repère de déplacement d'un participant. */
   partMoveX: number | null;
+  /** Scène figée (tracé en cours) ; null : centrée. */
+  stagePin: { left: number; top: number } | null;
+  /** Zone de défilement montée / démontée (suivi de sa taille). */
+  scrollRef: (element: HTMLDivElement | null) => void;
   zoom: number;
-  onZoom: (action: 'in' | 'out' | 'reset' | 'fit-width' | 'fit-all')
-    => void;
+  onZoom: (action: 'in' | 'out' | 'reset' | 'fit' | 'fit-width') => void;
   /** Édition d'un libellé sur le dessin (double-clic). */
   labelEdit: LabelEditView | null;
   onLabelCommit: (value: string) => void;
@@ -1403,7 +1423,7 @@ function View(props: {
         )}
         {props.sourceError !== null
           && <ErrorBanner error={props.sourceError} />}
-        <div className="urban-sequence-scroll">
+        <div className="urban-sequence-scroll" ref={props.scrollRef}>
           <div className="urban-sequence-diagram-zone"
             onClick={props.onDiagramClick}
             onDoubleClick={props.onDiagramDoubleClick}
@@ -1412,35 +1432,43 @@ function View(props: {
             onPointerUp={props.onDiagramPointer}
             onPointerCancel={props.onDiagramPointer}
             onPointerLeave={props.onDiagramPointer}>
-            <div
-              className="urban-sequence-diagram"
-              dangerouslySetInnerHTML={{ __html: state.svg }}
-            />
-            {props.moveControls !== null && (
-              <MoveControls
-                x={props.moveControls.x}
-                y={props.moveControls.y}
-                canUp={props.moveControls.canUp}
-                canDown={props.moveControls.canDown}
-                onMove={props.onMove}
-                onHover={props.onMoveHover}
+            {/* la scène, centrée dans la zone : le dessin et les repères
+              * posés dessus (coordonnées relatives à la scène) */}
+            <div className="us-stage" style={props.stagePin === null
+              ? undefined
+              : { margin: `${ props.stagePin.top }px 0 0 ${ props.stagePin.left }px` }}>
+              <div
+                className="urban-sequence-diagram"
+                dangerouslySetInnerHTML={{ __html: state.svg }}
               />
-            )}
-            {props.moveHint !== null && (
-              <div className="us-move-hint"
-                style={{ top: props.moveHint }} />
-            )}
+              {props.moveControls !== null && (
+                <MoveControls
+                  x={props.moveControls.x}
+                  y={props.moveControls.y}
+                  canUp={props.moveControls.canUp}
+                  canDown={props.moveControls.canDown}
+                  onMove={props.onMove}
+                  onHover={props.onMoveHover}
+                />
+              )}
+              {props.moveHint !== null && (
+                <div className="us-move-hint"
+                  style={{ top: props.moveHint }} />
+              )}
+              {props.trace !== null && <TraceOverlay view={props.trace} />}
+              {props.partMoveX !== null && (
+                <div className="us-part-move"
+                  style={{ left: props.partMoveX }} />
+              )}
+              {props.labelEdit !== null && (
+                <LabelEditor key={props.labelEdit.key} view={props.labelEdit}
+                  onCommit={props.onLabelCommit}
+                  onCancel={props.onLabelCancel} />
+              )}
+            </div>
+            {/* repères liés au pointeur (coordonnées relatives à la zone) */}
             {props.lasso !== null && (
               <div className="us-lasso" style={props.lasso} />
-            )}
-            {props.trace !== null && <TraceOverlay view={props.trace} />}
-            {props.partMoveX !== null && (
-              <div className="us-part-move" style={{ left: props.partMoveX }} />
-            )}
-            {props.labelEdit !== null && (
-              <LabelEditor key={props.labelEdit.key} view={props.labelEdit}
-                onCommit={props.onLabelCommit}
-                onCancel={props.onLabelCancel} />
             )}
             {props.propsWindow !== null && props.windowItem !== null && (
               <PropertyWindow
@@ -1561,7 +1589,11 @@ export class UrbanSequenceElement extends HTMLElement {
   #iconCatalog: Record<string, string> = {};
   #icons: Map<string, PreparedIcon> = new Map();
   #zoomMode: ZoomMode = 'fixed';
+  /** Dernier niveau / mode annoncé par urban-sequence-zoom. */
+  #reportedZoom: { zoom: number; mode: ZoomMode } = { zoom: 1, mode: 'fixed' };
   #resizeObserver: ResizeObserver | null = null;
+  /** Zone de défilement montée (null hors du dessin). */
+  #scroller: HTMLDivElement | null = null;
   /** Dernier clic simple sur la boîte d'un participant : un second
    * appui maintenu juste après (double-clic) le déplace. */
   #lastBoxClick: { id: string; at: number; x: number; y: number } | null
@@ -1572,6 +1604,9 @@ export class UrbanSequenceElement extends HTMLElement {
   #historyEmitted = { canUndo: false, canRedo: false };
   /** Tracé d'un message en cours (appui sur un participant). */
   #trace: TraceState | null = null;
+  /** Position de la scène figée pendant un tracé (px dans la zone) ;
+   * null : centrée par la mise en page. */
+  #stagePin: { left: number; top: number } | null = null;
   #traceView: TraceView | null = null;
   #traceEscape: ((event: KeyboardEvent) => void) | null = null;
   /** Mise en page avec la ligne fantôme, et la place qu'elle occupe. */
@@ -1614,12 +1649,34 @@ export class UrbanSequenceElement extends HTMLElement {
       this.#root = createRoot(this.#container);
     }
     this.#resizeObserver?.observe(this);
+    if (this.#scroller !== null) {
+      this.#resizeObserver?.observe(this.#scroller, { box: 'border-box' });
+    }
     this.#render();
   }
 
   disconnectedCallback(): void {
-    this.#resizeObserver?.unobserve(this);
+    this.#resizeObserver?.disconnect();
   }
+
+  /** La zone de défilement est suivie en plus de l'élément : elle
+   * change de taille sans lui quand la barre d'édition change de
+   * hauteur (polices chargées, retour à la ligne). Boîte bordure
+   * comprise : une barre de défilement qui apparaît ne relance pas un
+   * ajustement (pas d'oscillation). Champ fléché : identité stable
+   * pour React, appelé seulement au montage / démontage. */
+  #scrollRef = (element: HTMLDivElement | null): void => {
+    if (element === this.#scroller) {
+      return;
+    }
+    if (this.#scroller !== null) {
+      this.#resizeObserver?.unobserve(this.#scroller);
+    }
+    this.#scroller = element;
+    if (element !== null && this.isConnected) {
+      this.#resizeObserver?.observe(element, { box: 'border-box' });
+    }
+  };
 
   attributeChangedCallback(
     name: string,
@@ -1719,6 +1776,8 @@ export class UrbanSequenceElement extends HTMLElement {
         trace={this.#traceView}
         history={{ canUndo: this.canUndo, canRedo: this.canRedo }}
         partMoveX={this.#partMoveX}
+        stagePin={this.#stagePin}
+        scrollRef={this.#scrollRef}
         zoom={this.#scale}
         onZoom={(action) => {
           if (action === 'in') {
@@ -1910,12 +1969,13 @@ export class UrbanSequenceElement extends HTMLElement {
   // --------------------------------------------------------- zoom
 
   /** Niveau de zoom courant (contrat : zoom ; 1 = 100 %). L'écriture
-   * accepte un nombre, « fit-width » ou « fit-all » (attribut zoom). */
+   * accepte un nombre, « fit », « fit-width » ou « fit-all » (attribut
+   * zoom). */
   get zoom(): number {
     return this.#scale;
   }
 
-  set zoom(value: number | 'fit-width' | 'fit-all') {
+  set zoom(value: number | 'fit' | 'fit-width' | 'fit-all') {
     this.setAttribute('zoom', String(value));
   }
 
@@ -1939,12 +1999,16 @@ export class UrbanSequenceElement extends HTMLElement {
     }
   }
 
-  /** Ajuste le dessin à la largeur ou à toute la zone (contrat : fit) ;
-   * le mode tient au redimensionnement tant qu'aucun niveau n'est
-   * choisi. */
-  fit(mode: 'width' | 'all' | 'fit-width' | 'fit-all'): void {
-    const wanted: ZoomMode = mode === 'all' || mode === 'fit-all'
-      ? 'fit-all' : 'fit-width';
+  /** Ajuste le zoom à la zone (contrat : fit). Sans argument (ou
+   * « fit ») : le plus grand niveau où tout le dessin tient, borné à
+   * FIT_MIN–FIT_MAX pour rester lisible, dessin au milieu ; plus grand
+   * que la zone même au plancher : centré en largeur, montré depuis le
+   * haut. « width » / « fit-width » : à la largeur ; « all » /
+   * « fit-all » : tout le dessin, sans bornes de lisibilité. Le mode
+   * tient au redimensionnement tant qu'aucun niveau n'est choisi. */
+  fit(mode?: 'fit' | 'width' | 'all' | 'fit-width' | 'fit-all'): void {
+    const wanted: ZoomMode = mode === 'all' || mode === 'fit-all' ? 'fit-all'
+      : mode === 'width' || mode === 'fit-width' ? 'fit-width' : 'fit';
     const layout = this.#lastLayout;
     const scroller = this.shadowRoot
       ?.querySelector('.urban-sequence-scroll') as HTMLElement | null;
@@ -1953,15 +2017,27 @@ export class UrbanSequenceElement extends HTMLElement {
       || scroller.clientWidth === 0) {
       return; // appliqué au prochain dessin
     }
-    const byWidth = (scroller.clientWidth - MOVE_GUTTER - 8) / layout.width;
+    // la scène ajoute MOVE_GUTTER de chaque côté ; 8 px de jeu pour
+    // l'arrondi du niveau
+    const byWidth = (scroller.clientWidth - 2 * MOVE_GUTTER - 8)
+      / layout.width;
     const byHeight = (scroller.clientHeight - 8) / layout.height;
-    const scale = wanted === 'fit-all' ? Math.min(byWidth, byHeight) : byWidth;
+    const scale = wanted === 'fit-width' ? byWidth
+      : wanted === 'fit-all' ? Math.min(byWidth, byHeight)
+        : Math.min(FIT_MAX, Math.max(FIT_MIN, Math.min(byWidth, byHeight)));
     this.#setScale(scale, undefined, wanted);
+    if (wanted === 'fit') {
+      // au milieu : la scène est centrée par la mise en page tant
+      // qu'elle tient ; plus grande, on montre le milieu en largeur et
+      // le haut du dessin
+      scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
+      scroller.scrollTop = 0;
+    }
   }
 
   #applyZoomAttribute(): void {
     const raw = (this.getAttribute('zoom') ?? '').trim();
-    if (raw === 'fit-width' || raw === 'fit-all') {
+    if (raw === 'fit' || raw === 'fit-width' || raw === 'fit-all') {
       this.fit(raw);
     } else if (raw !== '' && Number.isFinite(Number(raw))) {
       this.zoomTo(Number(raw));
@@ -1977,6 +2053,7 @@ export class UrbanSequenceElement extends HTMLElement {
       Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value)) * 1000) / 1000;
     this.#zoomMode = mode;
     if (scale === this.#scale) {
+      this.#reportZoom(); // le mode seul a pu changer
       return;
     }
     const scroller = this.shadowRoot
@@ -2004,8 +2081,19 @@ export class UrbanSequenceElement extends HTMLElement {
       scroller.scrollLeft += origin.left + point.x * scale - point.clientX;
       scroller.scrollTop += origin.top + point.y * scale - point.clientY;
     }
+    this.#reportZoom();
+  }
+
+  /** urban-sequence-zoom quand le niveau ou le mode diffère du dernier
+   * annoncé (contrat : evenements.urban-sequence-zoom). */
+  #reportZoom(): void {
+    if (this.#reportedZoom.zoom === this.#scale
+      && this.#reportedZoom.mode === this.#zoomMode) {
+      return;
+    }
+    this.#reportedZoom = { zoom: this.#scale, mode: this.#zoomMode };
     this.dispatchEvent(new CustomEvent(ZOOM_EVENT, {
-      detail: { zoom: scale, mode },
+      detail: { ...this.#reportedZoom },
       bubbles: true,
       composed: true
     }));
@@ -2149,7 +2237,7 @@ export class UrbanSequenceElement extends HTMLElement {
     }
     return {
       // à gauche de l'élément, dans la marge réservée : le dessin est
-      // décalé de MOVE_GUTTER dans la zone
+      // décalé de MOVE_GUTTER dans la scène
       x: Math.max(2, anchor.x * this.#scale + MOVE_GUTTER - 44),
       y: Math.max(2, anchor.y * this.#scale - 9),
       canUp: this.#doc.planMove(id, -1) !== null,
@@ -2999,7 +3087,7 @@ export class UrbanSequenceElement extends HTMLElement {
       return;
     }
     const origin = svg.getBoundingClientRect();
-    const box = zone.getBoundingClientRect();
+    const box = this.#stageRect(zone);
     const dx = origin.left - box.left;
     const dy = origin.top - box.top;
     const py = (event.clientY - origin.top) / this.#scale;
@@ -3185,6 +3273,13 @@ export class UrbanSequenceElement extends HTMLElement {
   /** Future place d'un participant glissé jusqu'au point écran
    * (`clientX`, `clientY`) : son rang parmi les autres, et l'abscisse
    * (zone) du repère entre deux colonnes ; hors du dessin, aucune. */
+  /** Rectangle de la scène centrée : repère des surimpressions posées
+   * sur le dessin (champ d'édition, tracé, place d'un participant). Le
+   * lasso et la petite fenêtre suivent le pointeur : repère de la zone. */
+  #stageRect(zone: HTMLElement): DOMRect {
+    return (zone.querySelector('.us-stage') ?? zone).getBoundingClientRect();
+  }
+
   #participantDrop(zone: HTMLElement, id: string, clientX: number,
     clientY: number): { index: number; x: number } | null {
     const layout = this.#lastLayout;
@@ -3197,7 +3292,7 @@ export class UrbanSequenceElement extends HTMLElement {
       || clientY < origin.top || clientY > origin.bottom) {
       return null; // hors du dessin : pas de place
     }
-    const dx = origin.left - zone.getBoundingClientRect().left;
+    const dx = origin.left - this.#stageRect(zone).left;
     const px = (clientX - origin.left) / this.#scale;
     const others = layout.columns.filter((column) => column.id !== id);
     const index = others.filter((column) => column.cx < px).length;
@@ -3320,6 +3415,12 @@ export class UrbanSequenceElement extends HTMLElement {
   #activateTrace(zone: HTMLElement): void {
     const trace = this.#trace as TraceState;
     trace.active = true;
+    // l'écart va agrandir le dessin : la scène reste où elle est au
+    // lieu de se recentrer sous le pointeur
+    const stage = zone.querySelector('.us-stage') as HTMLElement | null;
+    if (stage !== null) {
+      this.#stagePin = { left: stage.offsetLeft, top: stage.offsetTop };
+    }
     if (trace.timer !== null) {
       clearTimeout(trace.timer);
       trace.timer = null;
@@ -3392,7 +3493,7 @@ export class UrbanSequenceElement extends HTMLElement {
     }
     const layout = this.#traceLayout ?? base;
     origin = svg.getBoundingClientRect();
-    const box = zone.getBoundingClientRect();
+    const box = this.#stageRect(zone);
     const dx = origin.left - box.left;
     const from = layout.columns.find((column) => column.id === trace.from);
     const target = this.#columnAt((trace.lastX - origin.left) / this.#scale, layout);
@@ -3525,7 +3626,7 @@ export class UrbanSequenceElement extends HTMLElement {
       this.#traceView = null;
     } else {
       const origin = svg.getBoundingClientRect();
-      const box = zone.getBoundingClientRect();
+      const box = this.#stageRect(zone);
       const dx = origin.left - box.left;
       const dy = origin.top - box.top;
       this.#traceView = {
@@ -3555,6 +3656,7 @@ export class UrbanSequenceElement extends HTMLElement {
       clearTimeout(this.#trace.timer);
     }
     this.#trace = null;
+    this.#stagePin = null;
     this.#traceView = null;
     this.#traceLayout = null;
     this.#tracePlaceKey = null;
@@ -4252,12 +4354,27 @@ export class UrbanSequenceElement extends HTMLElement {
     };
   }
 
-  /** Sélectionne par programme (contrat : select). N'émet pas
-   * l'événement de sélection — l'hôte sait déjà ce qu'il fait — et
-   * n'ouvre pas la fenêtre intégrée. */
-  select(ids: string[]): void {
+  /** Objets dont le nom correspond à `text` (contrat : search) :
+   * [{ slug, label }], casse, accents et espaces ignorés ; égaux,
+   * puis commençant par le texte, puis le contenant. Ne change rien
+   * (document, vue, sélection) et n'émet rien. */
+  search(text: string): SearchMatch[] {
+    if (typeof text !== 'string') {
+      throw new TypeError('search(text) : text doit être une chaîne');
+    }
+    return searchModel(this.getModel(), text);
+  }
+
+  /** Sélectionne par programme (contrat : select) : une liste
+   * d'identifiants, ou un identifiant seul (un slug rendu par
+   * search). Amène le premier élément dans la partie visible s'il est
+   * hors de vue (zoom inchangé). N'émet pas l'événement de sélection —
+   * l'hôte sait déjà ce qu'il fait — et n'ouvre pas la fenêtre
+   * intégrée. */
+  select(ids: string | string[]): void {
+    const wanted = typeof ids === 'string' ? [ ids ] : ids;
     const known = this.#modelIds();
-    for (const id of ids) {
+    for (const id of wanted) {
       if (!known.has(id)) {
         const error = new UrbanSequenceError(
           'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
@@ -4265,10 +4382,43 @@ export class UrbanSequenceElement extends HTMLElement {
         throw error;
       }
     }
-    this.#anchor = ids.length > 0 ? ids[ids.length - 1] : null;
-    this.#applySelection([ ...ids ], { emit: false });
+    this.#anchor = wanted.length > 0 ? wanted[wanted.length - 1] : null;
+    this.#applySelection([ ...wanted ], { emit: false });
     this.#propsWindow = null;
     this.#render();
+    if (wanted.length > 0) {
+      this.#reveal(wanted[0]);
+    }
+  }
+
+  /** Fait défiler la zone du dessin (zoom inchangé) pour montrer
+   * l'élément s'il est hors de vue, avec une petite marge ; plus grand
+   * que la zone : son début (haut, gauche). Rien s'il est déjà visible
+   * ou pas encore dessiné. */
+  #reveal(id: string): void {
+    const scroller = this.#scroller;
+    const node = scroller?.querySelector(
+      `g[data-item-id="${ CSS.escape(id) }"]`) ?? null;
+    if (scroller === null || node === null) {
+      return;
+    }
+    const view = scroller.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const margin = 24;
+    const shift = (start: number, end: number, viewStart: number,
+      size: number): number => {
+      const viewEnd = viewStart + size;
+      if (start >= viewStart && end <= viewEnd) {
+        return 0;
+      }
+      return start < viewStart || end - start > size - 2 * margin
+        ? start - viewStart - margin
+        : end - viewEnd + margin;
+    };
+    scroller.scrollLeft += shift(box.left, box.right, view.left,
+      scroller.clientWidth);
+    scroller.scrollTop += shift(box.top, box.bottom, view.top,
+      scroller.clientHeight);
   }
 
   /** → [Item] (contrat : getSelection). */

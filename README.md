@@ -83,6 +83,22 @@ fenêtre intégrée, l'hôte écoute `urban-sequence-select`, appelle
 `preventDefault()` et modifie par `apply(id, patch)` — voir
 `site/demo.js` (onglet « Propriétés » de la démonstration).
 
+Pour retrouver un objet par son nom (boîte de recherche de l'hôte) :
+
+```js
+const matches = editor.search('commande');
+// → [{ slug: 'm-7f3a', label: 'Créer la commande' }, …]
+editor.select(matches[0].slug);   // sélectionne et montre l'objet
+```
+
+`search` compare sans casse, accents ni espaces répétés, classe les
+noms égaux, puis commençant par le texte, puis le contenant, et ne
+change rien. `select` prend une liste d'identifiants ou un slug seul,
+fait défiler jusqu'à l'objet s'il est hors de vue (zoom inchangé) et
+n'émet pas `urban-sequence-select` : l'hôte, qui sait ce qu'il a
+sélectionné, met sa grille à jour lui-même (champ « Recherche » de la
+démonstration).
+
 ## Gestes au dessin
 
 Disponibles quelle que soit la valeur de `toolbox` (`default` ou
@@ -120,12 +136,20 @@ Disponibles quelle que soit la valeur de `toolbox` (`default` ou
 - **Double-clic sur une étiquette** (message, nom d'un participant,
   note, condition d'un bloc) : le libellé s'édite sur place ; Entrée
   ou clic ailleurs valide, Échap annule.
-- **Zoom** : boutons −, niveau, +, ajuster, tout afficher dans la
-  barre du composant ; Ctrl/Cmd + molette ou pincement autour du
-  pointeur ; Ctrl/Cmd + `+` / `-` / `0`. L'hôte fixe le zoom au
-  chargement (`zoom="fit-width"`, `zoom="1.5"`…), le pilote par
-  `zoomIn()`, `zoomOut()`, `zoomTo(niveau)`, `fit(mode)` et peut
-  retenir le choix grâce à `urban-sequence-zoom`.
+- **Zoom** : boutons −, niveau, +, ajuster à la largeur (↔), ajuster
+  pour lire (⤢) dans la barre du composant ; Ctrl/Cmd + molette ou
+  pincement autour du pointeur ; Ctrl/Cmd + `+` / `-` / `0`. L'hôte
+  fixe le zoom au chargement (`zoom="fit"`, `zoom="fit-width"`,
+  `zoom="1.5"`…), le pilote par `zoomIn()`, `zoomOut()`,
+  `zoomTo(niveau)`, `fit(mode?)` et peut retenir le choix grâce à
+  `urban-sequence-zoom`.
+- **Ajuster pour lire** : `fit()` sans argument prend le plus grand
+  zoom où tout le diagramme tient, sans descendre sous 75 % ni monter
+  au-delà de 150 %, et met le dessin au milieu de la zone. Trop grand
+  même à 75 % : le milieu de la largeur et le début de la séquence
+  sont montrés. `fit('width')` et `fit('all')` restent disponibles.
+- **Centrage** : à tous les niveaux de zoom, un dessin plus petit que
+  la zone est au milieu, sur les deux axes.
 - **Annuler / rétablir** : Ctrl/Cmd+Z, Ctrl/Cmd+Maj+Z ou Ctrl+Y quand
   le dessin a le focus, ou les boutons ↶ ↷ de la barre d'édition. Un
   hôte avec sa propre boîte à outils (`toolbox="none"`) appelle

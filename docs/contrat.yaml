@@ -99,6 +99,7 @@ modele:
     type: "alt|opt|loop|par|critical|break|rect"
     branches: [ { label: string, children: [id] } ]   # alt/par/critical : plusieurs branches (else / and / option)
   Item: Participant | Message | Note | Block
+  SearchMatch: { slug: "string — l'id de l'Item, celui que prennent select, update, apply", label: "string — nom affiché : libellé (participant, message), texte (note), libellés des branches séparés par « / » (bloc) ; <br> remplacé par une espace" }
   description: chaque Item expose aussi « extend » = son entrée de l'annexe (objet, peut être vide)
   Modele: "getModel() → { autonumber, participants: [Participant], items: [Item], extend } — extend = l'entrée diagram de l'annexe (objet, peut être vide ; une copie)"
 
@@ -110,7 +111,7 @@ proprietes:
   toolbox: { type: "default|none", defaut: default, role: "none masque la boîte à outils intégrée (l'hôte fournit la sienne)" }
   view: { type: "diagram|source", defaut: diagram, role: bascule dessin / texte Mermaid }
   icons: { type: "object { nom: svg }", defaut: "{}", role: "catalogue d'icônes de participants fourni par l'hôte (le composant n'en livre aucune) ; SVG assaini à l'entrée (ni script, ni on…, ni lien externe, ni foreignObject)" }
-  zoom: { type: "number | fit-width | fit-all", defaut: 1, attribut: zoom, role: "niveau d'affichage (1 = 100 %, borné à 0,25–4) ou mode ajusté ; en lecture, le niveau courant" }
+  zoom: { type: "number | fit | fit-width | fit-all", defaut: 1, attribut: zoom, role: "niveau d'affichage (1 = 100 %, borné à 0,25–4) ou mode ajusté (fit depuis 1.3.0) ; en lecture, le niveau courant" }
   participantGap: { type: number, defaut: 42, attribut: participant-gap, role: "écart minimal en px entre deux boîtes de participants voisines (bord à bord) ; les libellés longs élargissent toujours l'espace ; invalide → 42" }
   undoDepth: { type: int, defaut: 100, attribut: undo-depth, role: "nombre d'actions annulables (0 = pas d'historique)" }
   canUndo: { type: boolean, lecture_seule: true, role: une annulation est possible }
@@ -121,9 +122,10 @@ methodes:
   "getSource()": "→ { mermaid, extend } — réécriture sans perte (commentaires, ordre, lignes inconnues)"
   "getModel()": "→ { autonumber, participants, items, extend } (extend : entrée du diagramme entier dans l'annexe)"
   "getDiagramSvg()": "→ Promise<string>, pour une vignette"
-  # sélection
-  "select(ids)": "sélectionne par programme"
+  # sélection et recherche (voir comportements.recherche)
+  "select(ids)": "sélectionne par programme ; ids : liste d'identifiants, ou un identifiant seul — le slug d'un SearchMatch (depuis 1.3.0) ; amène le premier élément dans la partie visible s'il est hors de vue (défilement seul, zoom inchangé, depuis 1.3.0) ; n'émet pas urban-sequence-select ; id inconnu : UNKNOWN_ID, sélection inchangée ; marche en readonly"
   "getSelection()": "→ [Item]"
+  "search(text)": "→ [SearchMatch] — objets dont le nom correspond au texte ; ne change ni le document, ni la sélection, ni la vue, n'émet rien ; texte vide ou aucun document → [] ; text qui n'est pas une chaîne → TypeError (depuis 1.3.0)"
   # édition (toutes émettent urban-sequence-change)
   "update(id, patch)": "modifie un item (champs du modèle et/ou extend)"
   "updateDiagram({ extend })": "modifie l'entrée du diagramme entier dans l'annexe (ex. extend: { references: [ … ] }) : fusion clé à clé, null retire une clé ; le Mermaid ne change pas ; patch mal formé → TypeError"
@@ -149,7 +151,7 @@ methodes:
   "zoomIn()": "palier suivant (25, 50, 75, 100, 125, 150, 200, 300, 400 %)"
   "zoomOut()": "palier précédent"
   "zoomTo(level)": "niveau donné (1 = 100 %), borné à 0,25–4"
-  "fit(mode)": "« width » / « fit-width » : ajusté à la largeur ; « all » / « fit-all » : tout le dessin dans la zone"
+  "fit(mode?)": "sans argument ou « fit » (depuis 1.3.0) : ajusté pour lire — le plus grand niveau où tout le dessin tient, borné à 0,75–1,5, dessin au milieu ; « width » / « fit-width » : ajusté à la largeur ; « all » / « fit-all » : tout le dessin dans la zone"
   # historique (voir comportements.annulation)
   "undo()": "annule la dernière modification ; sans effet s'il n'y a rien à annuler"
   "redo()": "rétablit la dernière modification annulée ; sans effet s'il n'y a rien à rétablir"
@@ -167,7 +169,7 @@ evenements:
   urban-sequence-error:
     detail: { code: string, message: string, line: "int, facultatif", id: "string, facultatif" }
   urban-sequence-zoom:
-    detail: { zoom: number, mode: "fixed | fit-width | fit-all" }
+    detail: { zoom: number, mode: "fixed | fit | fit-width | fit-all" }
     moment: quand le niveau ou le mode change ; le composant ne mémorise rien, l'hôte peut retenir le choix
   urban-sequence-history:
     detail: { canUndo: boolean, canRedo: boolean }
@@ -220,6 +222,11 @@ comportements:
     multiple: Ctrl/Cmd + clic ou Maj + clic pour une plage
     lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne
+  recherche:
+    noms: "libellé d'un participant ou d'un message, texte d'une note, libellé de chaque branche d'un bloc ; une zone rect (couleur seule) et un bloc sans libellé n'ont pas de nom (depuis 1.3.0)"
+    comparaison: "contient le texte, sans tenir compte de la casse, des accents, des espaces répétés ni des retours à la ligne <br>"
+    ordre: "noms égaux au texte, puis qui commencent par lui, puis qui le contiennent ; dans chaque groupe, ordre du document (participants d'abord) ; un résultat par objet"
+    interface: "aucune : ni champ ni bouton dans le composant — l'hôte enchaîne search puis select"
   trace:
     geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; revenu sur le participant de départ après l'avoir quitté (s'en écarter d'environ 20 px sur le côté, quelle que soit la largeur de sa boîte), ou relâché juste à côté de sa ligne après l'avoir quittée : message vers lui-même, dont la boucle s'affiche en aperçu avant le relâchement ; glissé verticalement le long de sa ligne de vie : barre d'activation (voir activations) ; ailleurs, sans avoir glissé, ou Échap : rien ne change"
     ecart: "appui maintenu (ou glissement) : les éléments sous la place d'insertion s'écartent d'environ 1 cm, la flèche provisoire suit le curseur, à sa hauteur, et l'écart qui suit le pointeur montre la place où le message atterrira"
@@ -227,11 +234,13 @@ comportements:
     disponibilite: quelle que soit la valeur de toolbox, jamais en readonly
     coexistence: un appui sur la boîte d'un participant ou à quelques pixels de sa ligne de vie (hors flèche ou note touchée ; le cadre d'un bloc ne la masque pas) démarre un tracé ; ailleurs dans le vide, un lasso
   zoom:
-    commandes: "barre du composant, hors du dessin : −, niveau (clic = 100 %), +, ajuster à la largeur, tout afficher ; présentes aussi en readonly"
+    commandes: "barre du composant, hors du dessin : −, niveau (clic = 100 %), +, ajuster à la largeur, ajuster pour lire (fit()) ; présentes aussi en readonly"
     souris: Ctrl/Cmd + molette et pincement zooment autour du pointeur ; la molette seule fait défiler
     clavier: "Ctrl/Cmd + « + » ou « = », « - », « 0 » quand le composant a le focus"
-    bornes: de 25 % à 400 %
-    ajuste: "fit-width / fit-all tient au redimensionnement tant que l'utilisateur ne choisit pas un autre niveau"
+    bornes: "de 25 % à 400 % ; fit (ajusté pour lire) reste entre 75 % et 150 %"
+    ajuste: "fit / fit-width / fit-all tient au redimensionnement tant que l'utilisateur ne choisit pas un autre niveau"
+    lisible: "fit : le plus grand niveau où tout le dessin tient dans la zone, borné à 75–150 % ; plus grand que la zone même à 75 % : le milieu de la largeur et le haut du dessin (début de la séquence) sont montrés (depuis 1.3.0)"
+    centrage: "à tous les niveaux, le dessin plus petit que la zone y est au milieu, sur les deux axes ; plus grand, il défile depuis le bord ; pendant un tracé, il ne bouge pas sous le pointeur (depuis 1.3.0)"
     interactions: clic, lasso, tracé, déplacement, double-clic et fenêtre de propriétés marchent à tous les niveaux
     neutre: le zoom ne modifie ni le Mermaid ni l'annexe, n'émet pas urban-sequence-change ; les exports (SVG, vignette) sont à 100 %
   activations:

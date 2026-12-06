@@ -46,6 +46,14 @@
           <button id="importer">Importer Mermaid…</button>
           <button id="renommer" title="update → urban-sequence-change">Renommer le 1er message</button>
         </div>
+        <div class="actions">
+          <span class="sep">Recherche :</span>
+          <input id="recherche" type="search" autocomplete="off"
+            placeholder="nom d'un objet…"
+            title="search(texte) → [{ slug, label }] ; clic ou Entrée → select(slug)">
+          <span id="resultats-recherche" class="resultats"
+            aria-live="polite"></span>
+        </div>
         <p class="aide">Au dessin : cliquez près d'un élément pour le
           sélectionner, glissez depuis le vide pour un lasso, tirez d'un
           participant vers un autre pour tracer un message (un pas de côté
@@ -53,7 +61,8 @@
           tout droit le long de la ligne : une barre d'activation), double-cliquez
           une étiquette pour la modifier ; Ctrl+clic (Cmd sur Mac) sur
           l'étiquette d'un participant puis glisser pour le déplacer ; Ctrl+Z / Ctrl+Y pour annuler
-          ou rétablir.</p>
+          ou rétablir ; ⤢ ajuste le zoom pour lire le diagramme, au milieu
+          de la zone.</p>
         <details class="options">
           <summary>Options d'intégration (côté hôte)</summary>
           <label class="case"><input id="toolbox-hote" type="checkbox">

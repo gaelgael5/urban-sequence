@@ -18,8 +18,10 @@ export const HISTORY_EVENT = 'urban-sequence-history';
 /** Événement de zoom : le niveau ou le mode a changé. */
 export const ZOOM_EVENT = 'urban-sequence-zoom';
 
-/** Mode de zoom : niveau choisi, ou ajusté (tient au redimensionnement). */
-export type ZoomMode = 'fixed' | 'fit-width' | 'fit-all';
+/** Mode de zoom : niveau choisi, ou ajusté (tient au redimensionnement) —
+ * « fit » : lisible et centré (depuis 1.3.0), « fit-width » : à la
+ * largeur, « fit-all » : tout le dessin dans la zone. */
+export type ZoomMode = 'fixed' | 'fit' | 'fit-width' | 'fit-all';
 
 /** detail de l'événement `urban-sequence-zoom`. */
 export interface ZoomDetail {
@@ -123,6 +125,16 @@ export interface Block {
 }
 
 export type Item = Participant | Message | Note | Block;
+
+/** Un résultat de search() : l'objet trouvé par son nom. */
+export interface SearchMatch {
+  /** Identifiant de l'objet (l'id des Items) : celui que prennent
+   * select, update et apply. */
+  slug: string;
+  /** Nom affiché : libellé (participant, message), texte (note),
+   * libellés des branches séparés par « / » (bloc). */
+  label: string;
+}
 
 /** Réglage de la numérotation automatique. */
 export type Autonumber = boolean | { start: number; step: number };
