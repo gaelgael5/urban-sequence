@@ -14,6 +14,7 @@ import {
   type ZoomMode,
   type Item,
   type Participant,
+  type SearchMatch,
   type SelectDetail,
   type SequenceExtend,
   type SequenceModel,
@@ -36,6 +37,7 @@ import type {
   ExportResult
 } from '../contract/exportTypes.ts';
 import { exportCapabilities } from '../export/capabilities.ts';
+import { searchModel } from '../model/search.ts';
 import { runExport, type ExportSource } from '../export/exportDiagram.ts';
 import {
   MERMAID_PARTICIPANT_TYPES,
@@ -4352,12 +4354,27 @@ export class UrbanSequenceElement extends HTMLElement {
     };
   }
 
-  /** Sélectionne par programme (contrat : select). N'émet pas
-   * l'événement de sélection — l'hôte sait déjà ce qu'il fait — et
-   * n'ouvre pas la fenêtre intégrée. */
-  select(ids: string[]): void {
+  /** Objets dont le nom correspond à `text` (contrat : search) :
+   * [{ slug, label }], casse, accents et espaces ignorés ; égaux,
+   * puis commençant par le texte, puis le contenant. Ne change rien
+   * (document, vue, sélection) et n'émet rien. */
+  search(text: string): SearchMatch[] {
+    if (typeof text !== 'string') {
+      throw new TypeError('search(text) : text doit être une chaîne');
+    }
+    return searchModel(this.getModel(), text);
+  }
+
+  /** Sélectionne par programme (contrat : select) : une liste
+   * d'identifiants, ou un identifiant seul (un slug rendu par
+   * search). Amène le premier élément dans la partie visible s'il est
+   * hors de vue (zoom inchangé). N'émet pas l'événement de sélection —
+   * l'hôte sait déjà ce qu'il fait — et n'ouvre pas la fenêtre
+   * intégrée. */
+  select(ids: string | string[]): void {
+    const wanted = typeof ids === 'string' ? [ ids ] : ids;
     const known = this.#modelIds();
-    for (const id of ids) {
+    for (const id of wanted) {
       if (!known.has(id)) {
         const error = new UrbanSequenceError(
           'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
@@ -4365,10 +4382,43 @@ export class UrbanSequenceElement extends HTMLElement {
         throw error;
       }
     }
-    this.#anchor = ids.length > 0 ? ids[ids.length - 1] : null;
-    this.#applySelection([ ...ids ], { emit: false });
+    this.#anchor = wanted.length > 0 ? wanted[wanted.length - 1] : null;
+    this.#applySelection([ ...wanted ], { emit: false });
     this.#propsWindow = null;
     this.#render();
+    if (wanted.length > 0) {
+      this.#reveal(wanted[0]);
+    }
+  }
+
+  /** Fait défiler la zone du dessin (zoom inchangé) pour montrer
+   * l'élément s'il est hors de vue, avec une petite marge ; plus grand
+   * que la zone : son début (haut, gauche). Rien s'il est déjà visible
+   * ou pas encore dessiné. */
+  #reveal(id: string): void {
+    const scroller = this.#scroller;
+    const node = scroller?.querySelector(
+      `g[data-item-id="${ CSS.escape(id) }"]`) ?? null;
+    if (scroller === null || node === null) {
+      return;
+    }
+    const view = scroller.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const margin = 24;
+    const shift = (start: number, end: number, viewStart: number,
+      size: number): number => {
+      const viewEnd = viewStart + size;
+      if (start >= viewStart && end <= viewEnd) {
+        return 0;
+      }
+      return start < viewStart || end - start > size - 2 * margin
+        ? start - viewStart - margin
+        : end - viewEnd + margin;
+    };
+    scroller.scrollLeft += shift(box.left, box.right, view.left,
+      scroller.clientWidth);
+    scroller.scrollTop += shift(box.top, box.bottom, view.top,
+      scroller.clientHeight);
   }
 
   /** → [Item] (contrat : getSelection). */

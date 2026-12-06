@@ -83,6 +83,22 @@ fenêtre intégrée, l'hôte écoute `urban-sequence-select`, appelle
 `preventDefault()` et modifie par `apply(id, patch)` — voir
 `site/demo.js` (onglet « Propriétés » de la démonstration).
 
+Pour retrouver un objet par son nom (boîte de recherche de l'hôte) :
+
+```js
+const matches = editor.search('commande');
+// → [{ slug: 'm-7f3a', label: 'Créer la commande' }, …]
+editor.select(matches[0].slug);   // sélectionne et montre l'objet
+```
+
+`search` compare sans casse, accents ni espaces répétés, classe les
+noms égaux, puis commençant par le texte, puis le contenant, et ne
+change rien. `select` prend une liste d'identifiants ou un slug seul,
+fait défiler jusqu'à l'objet s'il est hors de vue (zoom inchangé) et
+n'émet pas `urban-sequence-select` : l'hôte, qui sait ce qu'il a
+sélectionné, met sa grille à jour lui-même (champ « Recherche » de la
+démonstration).
+
 ## Gestes au dessin
 
 Disponibles quelle que soit la valeur de `toolbox` (`default` ou

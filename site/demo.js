@@ -925,7 +925,10 @@ export async function wire(mod, { fixturesBase }) {
   // intégrée » montre l'autre chemin : un hôte sans grille.
   const builtinToggle = document.getElementById('fenetre-integree');
   const grid = createPropertyGrid(document.getElementById('grille'));
-  onLoaded = () => grid.reload(editor);
+  onLoaded = () => {
+    grid.reload(editor);
+    showMatches();
+  };
   editor.addEventListener('urban-sequence-select', (event) => {
     if (builtinToggle.checked) {
       grid.showBuiltin();
@@ -950,6 +953,52 @@ export async function wire(mod, { fixturesBase }) {
         (id, patch) => editor.update(id, patch), editor);
     }
   });
+
+  // Recherche (contrat : search, select) : l'hôte cherche un objet par
+  // son nom, puis le sélectionne par son slug. select n'émet pas
+  // urban-sequence-select : l'hôte montre lui-même l'objet dans sa
+  // grille, comme après un clic.
+  const searchInput = document.getElementById('recherche');
+  const searchResults = document.getElementById('resultats-recherche');
+  const MAX_MATCHES = 8;
+  function pick(slug) {
+    editor.select(slug);
+    if (!builtinToggle.checked) {
+      grid.show(editor.getSelection(),
+        (id, patch) => editor.update(id, patch), editor);
+      showTab('proprietes');
+    }
+  }
+  function showMatches() {
+    const matches = editor.search(searchInput.value);
+    searchResults.replaceChildren();
+    if (searchInput.value.trim() !== '' && matches.length === 0) {
+      searchResults.textContent = 'aucun objet';
+      return;
+    }
+    for (const match of matches.slice(0, MAX_MATCHES)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = match.label;
+      button.title = `select('${ match.slug }')`;
+      button.addEventListener('click', () => pick(match.slug));
+      searchResults.append(button);
+    }
+    if (matches.length > MAX_MATCHES) {
+      searchResults.append(`… ${ matches.length - MAX_MATCHES } de plus`);
+    }
+  }
+  searchInput.addEventListener('input', showMatches);
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') {
+      return;
+    }
+    const [ first ] = editor.search(searchInput.value);
+    if (first !== undefined) {
+      pick(first.slug);
+    }
+  });
+  editor.addEventListener('urban-sequence-change', showMatches);
 
   document.getElementById('renommer').addEventListener('click', () => {
     const first = editor.getModel().items

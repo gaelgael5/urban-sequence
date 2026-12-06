@@ -126,6 +126,16 @@ export interface Block {
 
 export type Item = Participant | Message | Note | Block;
 
+/** Un résultat de search() : l'objet trouvé par son nom. */
+export interface SearchMatch {
+  /** Identifiant de l'objet (l'id des Items) : celui que prennent
+   * select, update et apply. */
+  slug: string;
+  /** Nom affiché : libellé (participant, message), texte (note),
+   * libellés des branches séparés par « / » (bloc). */
+  label: string;
+}
+
 /** Réglage de la numérotation automatique. */
 export type Autonumber = boolean | { start: number; step: number };
 

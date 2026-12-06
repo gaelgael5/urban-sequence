@@ -32,6 +32,24 @@ Ajuster pour lire et dessin au milieu — ajout au contrat
 - démonstration : zoom « fit » par défaut quand aucun choix n'est
   retenu.
 
+Rechercher un objet par son nom et le sélectionner — ajout au
+contrat (`search(text)`, type `SearchMatch`, `select(slug)`,
+`comportements.recherche`), rien de retiré :
+
+- `search(text)` → `[{ slug, label }]` : participants, messages,
+  notes et blocs dont le nom contient le texte (casse, accents,
+  espaces et `<br>` ignorés) ; égaux d'abord, puis commençant par le
+  texte, puis le contenant, ordre du document dans chaque groupe ;
+  `slug` = l'id que prennent `select`, `update`, `apply` ; ne change
+  ni le document, ni la sélection, ni la vue ; aucun composant visuel
+  ajouté ;
+- `select` accepte aussi un identifiant seul (`select('m-7f3a')`) ; il
+  amène désormais l'élément sélectionné dans la partie visible s'il
+  est hors de vue (défilement seul, zoom inchangé) ; toujours sans
+  `urban-sequence-select`, `UNKNOWN_ID` pour un id inconnu ;
+- démonstration : champ « Recherche » de l'hôte (`search` puis
+  `select`, objet montré dans la grille).
+
 ## 1.2.0 — 2026-12-05
 
 Barres d'activation colorables par l'hôte (ajout au contrat, nouvelle

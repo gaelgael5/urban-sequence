@@ -364,6 +364,24 @@ main {
   cursor: pointer;
 }
 
+.actions input[type="search"] {
+  font: inherit;
+  min-width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+.resultats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
 .actions button#renommer,
 .actions button.actif {
   background: var(--primary);
