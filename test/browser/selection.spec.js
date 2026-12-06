@@ -164,20 +164,17 @@ describe('sélection', () => {
     expect(element.getSelection()).toEqual([]);
   });
 
-  it('select(ids) et getSelection ; id inconnu → UNKNOWN_ID', async () => {
-    element.select([ 'm-91c2', 'C' ]);
+  it('select(ids) et getSelection ; id inconnu → false, sélection inchangée', async () => {
+    expect(element.select([ 'm-91c2', 'C' ])).toBe(true);
     expect(element.getSelection().map((item) => item.id))
       .toEqual([ 'm-91c2', 'C' ]);
     await until(() =>
       group('m-91c2').classList.contains('us-selected'));
     expect(group('C').classList.contains('us-selected')).toBe(true);
 
-    expect(() => element.select([ 'x-inconnu' ])).toThrowError();
-    try {
-      element.select([ 'x-inconnu' ]);
-    } catch (error) {
-      expect(error.code).toBe('UNKNOWN_ID');
-    }
+    expect(element.select([ 'x-inconnu' ])).toBe(false);
+    expect(element.getSelection().map((item) => item.id))
+      .toEqual([ 'm-91c2', 'C' ]);
   });
 
   it('readonly : la sélection reste possible, update refuse READONLY', () => {

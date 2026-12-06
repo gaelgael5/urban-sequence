@@ -13,8 +13,9 @@ import {
   type HistoryDetail,
   type ZoomMode,
   type Item,
+  type ObjectKey,
+  type ObjectMatch,
   type Participant,
-  type SearchMatch,
   type SelectDetail,
   type SequenceExtend,
   type SequenceModel,
@@ -37,7 +38,7 @@ import type {
   ExportResult
 } from '../contract/exportTypes.ts';
 import { exportCapabilities } from '../export/capabilities.ts';
-import { searchModel } from '../model/search.ts';
+import { searchCandidates, searchModel } from '../model/search.ts';
 import { runExport, type ExportSource } from '../export/exportDiagram.ts';
 import {
   MERMAID_PARTICIPANT_TYPES,
@@ -1524,9 +1525,9 @@ const measure = createMeasurer();
  * (`view="diagram|source"`) et la sélection : clic (simple,
  * Ctrl/Cmd, Maj pour une plage, Échap pour désélectionner),
  * événement annulable `urban-sequence-select` (`items`, `apply`),
- * `select(ids)` / `getSelection()`, petite fenêtre de propriétés
- * intégrée (l'hôte l'empêche par `preventDefault()` et affiche son
- * propre composant).
+ * `select(cle)` / `getSelection()`, `search(texte)` (délégué
+ * `search`), petite fenêtre de propriétés intégrée (l'hôte l'empêche
+ * par `preventDefault()` et affiche son propre composant).
  */
 export class UrbanSequenceElement extends HTMLElement {
   static readonly observedAttributes = [
@@ -4354,56 +4355,105 @@ export class UrbanSequenceElement extends HTMLElement {
     };
   }
 
-  /** Objets dont le nom correspond à `text` (contrat : search) :
-   * [{ slug, label }], casse, accents et espaces ignorés ; égaux,
-   * puis commençant par le texte, puis le contenant. Ne change rien
-   * (document, vue, sélection) et n'émet rien. */
-  search(text: string): SearchMatch[] {
+  /**
+   * Objets du diagramme dont le libellé contient `text` (contrat :
+   * search) → Promise<[{ cle, libelle }]>. Sans délégué : casse,
+   * accents et espaces ignorés ; ceux qui commencent par le texte,
+   * puis les autres, par ordre alphabétique dans chaque groupe ; texte
+   * vide : tous. Avec le délégué `search` : il reçoit tous les objets
+   * (trouvés d'abord) et rend les clés à garder, dans l'ordre voulu.
+   * Ne change rien (document, vue, sélection) et n'émet rien ; aucun
+   * diagramme chargé : [] sans appeler le délégué.
+   */
+  async search(text: string): Promise<ObjectMatch[]> {
     if (typeof text !== 'string') {
       throw new TypeError('search(text) : text doit être une chaîne');
     }
-    return searchModel(this.getModel(), text);
-  }
-
-  /** Sélectionne par programme (contrat : select) : une liste
-   * d'identifiants, ou un identifiant seul (un slug rendu par
-   * search). Amène le premier élément dans la partie visible s'il est
-   * hors de vue (zoom inchangé). N'émet pas l'événement de sélection —
-   * l'hôte sait déjà ce qu'il fait — et n'ouvre pas la fenêtre
-   * intégrée. */
-  select(ids: string | string[]): void {
-    const wanted = typeof ids === 'string' ? [ ids ] : ids;
-    const known = this.#modelIds();
-    for (const id of wanted) {
-      if (!known.has(id)) {
-        const error = new UrbanSequenceError(
-          'UNKNOWN_ID', `identifiant inconnu : « ${ id } »`, { id });
-        this.#emitError({ code: error.code, message: error.message, id });
-        throw error;
+    if (this.#doc === null) {
+      return [];
+    }
+    const model = this.#doc.getModel();
+    const delegates = this.#delegates;
+    const delegate = delegates.search;
+    if (typeof delegate !== 'function') {
+      return searchModel(model, text);
+    }
+    const candidates = searchCandidates(model, text);
+    // libellés du moment de l'appel : ni le délégué (qui peut toucher
+    // aux candidats) ni une modification pendant l'attente n'y changent
+    const labels = new Map(candidates.map((c) => [ c.cle, c.libelle ]));
+    const answer: unknown = await delegate.call(delegates, text, candidates);
+    if (!Array.isArray(answer)
+      || answer.some((key) => typeof key !== 'string')) {
+      throw new TypeError(
+        'délégué search : il doit rendre un tableau de clés (chaînes)');
+    }
+    const matches: ObjectMatch[] = [];
+    const seen = new Set<string>();
+    for (const cle of answer as string[]) {
+      const libelle = labels.get(cle);
+      if (libelle !== undefined && !seen.has(cle)) {
+        seen.add(cle);
+        matches.push({ cle, libelle });
       }
     }
-    this.#anchor = wanted.length > 0 ? wanted[wanted.length - 1] : null;
-    this.#applySelection([ ...wanted ], { emit: false });
-    this.#propsWindow = null;
-    this.#render();
-    if (wanted.length > 0) {
-      this.#reveal(wanted[0]);
-    }
+    return matches;
   }
 
-  /** Fait défiler la zone du dessin (zoom inchangé) pour montrer
-   * l'élément s'il est hors de vue, avec une petite marge ; plus grand
-   * que la zone : son début (haut, gauche). Rien s'il est déjà visible
-   * ou pas encore dessiné. */
-  #reveal(id: string): void {
+  /**
+   * Sélectionne par programme (contrat : select) : une clé (celle d'un
+   * résultat de search) ou une liste de clés ; [] désélectionne. Amène
+   * la sélection dans la partie visible (zoom inchangé) et émet
+   * urban-sequence-select, comme un clic (la petite fenêtre intégrée,
+   * placée au pointeur, ne s'ouvre pas). → false, sans rien changer
+   * ni émettre, si une clé ne désigne aucun objet ou si aucun
+   * diagramme n'est chargé. Marche en lecture seule.
+   */
+  select(keys: ObjectKey | ObjectKey[]): boolean {
+    if (typeof keys !== 'string' && !Array.isArray(keys)) {
+      throw new TypeError(
+        'select(cle) : une clé ou un tableau de clés est attendu');
+    }
+    if (this.#doc === null) {
+      return false;
+    }
+    const wanted = [ ...new Set(typeof keys === 'string' ? [ keys ] : keys) ];
+    const known = this.#modelIds();
+    if (wanted.some((key) => typeof key !== 'string' || !known.has(key))) {
+      return false;
+    }
+    this.#anchor = wanted.length > 0 ? wanted[wanted.length - 1] : null;
+    this.#propsWindow = null;
+    this.#applySelection(wanted, { emit: true });
+    this.#render();
+    this.#reveal(wanted);
+    return true;
+  }
+
+  /** Fait défiler la zone du dessin (zoom inchangé) pour montrer les
+   * éléments s'ils sont hors de vue, avec une petite marge ; plus
+   * grands que la zone : leur début (haut, gauche). Rien s'ils sont
+   * déjà visibles ou pas encore dessinés. */
+  #reveal(ids: string[]): void {
     const scroller = this.#scroller;
-    const node = scroller?.querySelector(
-      `g[data-item-id="${ CSS.escape(id) }"]`) ?? null;
-    if (scroller === null || node === null) {
+    if (scroller === null) {
       return;
     }
+    const boxes = ids
+      .map((id) => scroller.querySelector(
+        `g[data-item-id="${ CSS.escape(id) }"]`))
+      .filter((node): node is Element => node !== null)
+      .map((node) => node.getBoundingClientRect());
+    if (boxes.length === 0) {
+      return;
+    }
+    const box = {
+      left: Math.min(...boxes.map((b) => b.left)),
+      right: Math.max(...boxes.map((b) => b.right)),
+      top: Math.min(...boxes.map((b) => b.top)),
+      bottom: Math.max(...boxes.map((b) => b.bottom))
+    };
     const view = scroller.getBoundingClientRect();
-    const box = node.getBoundingClientRect();
     const margin = 24;
     const shift = (start: number, end: number, viewStart: number,
       size: number): number => {

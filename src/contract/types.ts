@@ -1,5 +1,5 @@
 /**
- * Forme machine du contrat (docs/contrat.yaml) — v1.
+ * Forme machine du contrat (docs/contrat.yaml) — v2 (depuis 2.0.0).
  *
  * Le contrat fait foi : toute évolution incompatible de ces types est
  * une rupture (version majeure). Ce fichier est livré en déclarations
@@ -126,15 +126,54 @@ export interface Block {
 
 export type Item = Participant | Message | Note | Block;
 
-/** Un résultat de search() : l'objet trouvé par son nom. */
-export interface SearchMatch {
-  /** Identifiant de l'objet (l'id des Items) : celui que prennent
-   * select, update et apply. */
-  slug: string;
-  /** Nom affiché : libellé (participant, message), texte (note),
-   * libellés des branches séparés par « / » (bloc). */
-  label: string;
+/** Clé d'un objet du diagramme : l'id de son Item (alias d'un
+ * participant, id d'un message, d'une note ou d'un bloc), celle que
+ * prennent select, update et apply. Même nom qu'aux autres composants
+ * urban-* (depuis 2.0.0). */
+export type ObjectKey = string;
+
+/** Un résultat de search() : un objet du diagramme et son libellé —
+ * mêmes champs qu'aux autres composants urban-* (depuis 2.0.0, à la
+ * place de SearchMatch { slug, label }). */
+export interface ObjectMatch {
+  /** Clé de l'objet : l'id de son Item. */
+  cle: ObjectKey;
+  /** Nom dessiné : libellé (participant, message), texte (note),
+   * libellés des branches séparés par « / » (bloc), `<br>` remplacé
+   * par une espace ; la clé pour un objet sans nom (zone rect, bloc
+   * sans libellé). */
+  libelle: string;
 }
+
+/** Un objet proposé au délégué search (depuis 2.0.0). */
+export interface SearchCandidate extends ObjectMatch {
+
+  /** Verdict de la recherche du composant : son libellé contient le
+   * texte. */
+  trouve: boolean;
+
+  /**
+   * Données vivantes de l'objet : l'Item tel que getModel() le rend au
+   * moment de l'appel — modifications de la session comprises,
+   * enregistrées ou non — avec son `extend` (dont `reference`, l'objet
+   * de l'hôte). Une copie : la modifier ne change pas le diagramme.
+   * Une relation est un message : il porte `from` et `to` (ids de
+   * participants).
+   */
+  objet: Item;
+}
+
+/**
+ * Délégué `search` : l'hôte reprend la main sur la recherche d'objets
+ * (filtrer sur ses propres données, objets reliés compris). Reçoit le
+ * texte tel que passé à search et TOUS les objets du diagramme ; rend
+ * les clés à garder, dans l'ordre voulu. Même signature qu'aux autres
+ * composants urban-* (depuis 2.0.0).
+ */
+export type SearchDelegate = (
+  texte: string,
+  candidats: SearchCandidate[]
+) => Promise<ObjectKey[]> | ObjectKey[];
 
 /** Réglage de la numérotation automatique. */
 export type Autonumber = boolean | { start: number; step: number };
@@ -198,4 +237,6 @@ export type TextEditorDelegate = (
 /** Délégués facultatifs posés par l'hôte sur l'élément. */
 export interface UrbanSequenceDelegates {
   textEditor?: TextEditorDelegate;
+  /** Recherche confiée à l'hôte (contrat : delegues.search). */
+  search?: SearchDelegate;
 }

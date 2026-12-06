@@ -1,4 +1,4 @@
-# Contrat du composant <urban-sequence> — v1 (brouillon)
+# Contrat du composant <urban-sequence> — v2 (brouillon)
 #
 # Ce fichier fige la surface publique du composant.
 # - Ce qui figure ici est le contrat : le modifier de façon incompatible est une rupture.
@@ -6,7 +6,7 @@
 # - Les libellés affichés et les messages d'erreur ne font pas partie du contrat :
 #   un hôte s'appuie sur les codes, jamais sur les textes.
 
-version_contrat: 1
+version_contrat: 2   # 2 depuis 2.0.0 (search asynchrone, ObjectMatch, select → boolean)
 
 semver:
   patch: correctif sans effet sur la surface
@@ -99,7 +99,13 @@ modele:
     type: "alt|opt|loop|par|critical|break|rect"
     branches: [ { label: string, children: [id] } ]   # alt/par/critical : plusieurs branches (else / and / option)
   Item: Participant | Message | Note | Block
-  SearchMatch: { slug: "string — l'id de l'Item, celui que prennent select, update, apply", label: "string — nom affiché : libellé (participant, message), texte (note), libellés des branches séparés par « / » (bloc) ; <br> remplacé par une espace" }
+  ObjectKey: "string — clé d'un objet du diagramme : l'id de son Item (alias d'un participant, id d'un message, d'une note, d'un bloc), celle que prennent select, update, apply (depuis 2.0.0)"
+  ObjectMatch: { cle: "ObjectKey", libelle: "string — nom dessiné : libellé (participant, message), texte (note), libellés des branches séparés par « / » (bloc), <br> remplacé par une espace ; la clé pour un objet sans nom (zone rect, bloc sans libellé)", depuis: "2.0.0 — remplace SearchMatch { slug, label } ; mêmes champs qu'aux autres composants urban-*" }
+  SearchCandidate:
+    etend: ObjectMatch
+    trouve: "boolean — verdict de la recherche du composant : son libellé contient le texte"
+    objet: "Item — données vivantes de l'objet : l'Item tel que getModel() le rend au moment de l'appel (modifications de la session comprises, enregistrées ou non), avec son extend (dont reference, l'objet de l'hôte) ; une copie : la modifier ne change pas le diagramme ; une relation est un message, qui porte from et to"
+    depuis: "2.0.0 — reçu par le délégué search"
   description: chaque Item expose aussi « extend » = son entrée de l'annexe (objet, peut être vide)
   Modele: "getModel() → { autonumber, participants: [Participant], items: [Item], extend } — extend = l'entrée diagram de l'annexe (objet, peut être vide ; une copie)"
 
@@ -123,9 +129,9 @@ methodes:
   "getModel()": "→ { autonumber, participants, items, extend } (extend : entrée du diagramme entier dans l'annexe)"
   "getDiagramSvg()": "→ Promise<string>, pour une vignette"
   # sélection et recherche (voir comportements.recherche)
-  "select(ids)": "sélectionne par programme ; ids : liste d'identifiants, ou un identifiant seul — le slug d'un SearchMatch (depuis 1.3.0) ; amène le premier élément dans la partie visible s'il est hors de vue (défilement seul, zoom inchangé, depuis 1.3.0) ; n'émet pas urban-sequence-select ; id inconnu : UNKNOWN_ID, sélection inchangée ; marche en readonly"
+  "select(cle)": "→ boolean — sélectionne par programme ; cle : une clé (la cle d'un ObjectMatch) ou une liste de clés, [] désélectionne ; amène la sélection dans la partie visible si elle est hors de vue (défilement seul, zoom inchangé) ; émet urban-sequence-select comme un clic (même detail, annulable ; la petite fenêtre intégrée, placée au pointeur, ne s'ouvre pas) ; → false, sans rien changer ni émettre, si une clé ne désigne aucun objet ou si aucun diagramme n'est chargé ; ni cle ni liste → TypeError ; marche en readonly (depuis 2.0.0 : rend un boolean et émet urban-sequence-select ; auparavant UNKNOWN_ID et aucun événement)"
   "getSelection()": "→ [Item]"
-  "search(text)": "→ [SearchMatch] — objets dont le nom correspond au texte ; ne change ni le document, ni la sélection, ni la vue, n'émet rien ; texte vide ou aucun document → [] ; text qui n'est pas une chaîne → TypeError (depuis 1.3.0)"
+  "search(texte)": "→ Promise<[ObjectMatch]>, avec ou sans délégué — objets dont le libellé contient le texte (voir comportements.recherche), ou ceux que garde le délégué search ; ne change ni le document, ni la sélection, ni la vue, n'émet rien ; texte vide → tous les objets ; aucun diagramme chargé → [] (délégué non appelé) ; texte qui n'est pas une chaîne → rejet TypeError (depuis 2.0.0 : asynchrone, ObjectMatch ; synchrone en 1.3.0)"
   # édition (toutes émettent urban-sequence-change)
   "update(id, patch)": "modifie un item (champs du modèle et/ou extend)"
   "updateDiagram({ extend })": "modifie l'entrée du diagramme entier dans l'annexe (ex. extend: { references: [ … ] }) : fusion clé à clé, null retire une clé ; le Mermaid ne change pas ; patch mal formé → TypeError"
@@ -181,6 +187,16 @@ delegues:
     signature: "(container: HTMLElement, { value, onChange, item }) => dispose"
     role: "éditer la description Markdown d'un item ; l'hôte monte ce qu'il veut dans container (Ossie : BlockNote)"
     defaut: une zone de texte simple
+  search:
+    facultatif: true
+    signature: "(texte: string, candidats: SearchCandidate[]) => Promise<ObjectKey[]> | ObjectKey[]"
+    role: "l'hôte reprend la main sur la recherche d'objets : filtrer sur ses propres données (la carto, par reference.cle), objets reliés compris — par exemple les participants reliés par un message à un participant dont l'objet de l'hôte a tel responsable (depuis 2.0.0)"
+    defaut: "absent : search fait tout seul (comportements.recherche), comportement inchangé"
+    appel: "une fois par search(texte), avec le texte tel que passé et TOUS les objets du diagramme, pas seulement les trouvés ; jamais si aucun diagramme n'est chargé (search rend [])"
+    candidats: "ceux avec trouve: true d'abord, dans l'ordre que search rendrait seul, puis les autres par ordre alphabétique du libellé, puis de la clé — candidats.filter(c => c.trouve).map(c => c.cle) redonne exactement le résultat par défaut ; texte vide : tous ont trouve: true ; candidats et libellés sont ceux du moment de l'appel"
+    reponse: "les clés à garder, dans l'ordre voulu ; search rend les { cle, libelle } dans cet ordre ; une clé qui ne désigne aucun objet est ignorée ; un doublon ne compte qu'une fois, à sa première place"
+    erreurs: "délégué qui rejette (ou lève) → search rejette avec la même erreur ; réponse qui n'est pas un tableau de chaînes → search rejette avec un TypeError qui nomme le délégué search ; le composant n'invente jamais la réponse du délégué"
+    effets: "aucun : le diagramme, la sélection et la vue ne changent pas, aucun événement ; select ne change pas"
 
 # ---------------------------------------------------------------------------
 # Thème : variables CSS posées sur l'élément (elles héritent dans le shadow DOM)
@@ -202,7 +218,7 @@ theme:
 codes_erreur:
   PARSE_ERROR: Mermaid invalide (line renseignée) — le texte est conservé, le dessin affiche l'erreur
   NOT_SEQUENCE: le texte n'est pas un sequenceDiagram
-  UNKNOWN_ID: id inconnu passé à une méthode
+  UNKNOWN_ID: "id inconnu passé à une méthode d'édition (select, lui, rend false depuis 2.0.0)"
   UNMATCHED_DEACTIVATE: avertissement — « deactivate X » sans activation ouverte de X ; le diagramme s'affiche, la ligne est gardée telle quelle
   SELECTION_NOT_CONTIGUOUS: wrap sur une sélection non continue
   INVALID_MOVE: déplacement impossible (premier ou dernier élément)
@@ -223,9 +239,13 @@ comportements:
     lasso: glisser depuis le vide trace un rectangle ; les éléments entièrement contenus sont sélectionnés (un bloc contenu est pris seul, sans son contenu ; à défaut d'élément, les participants) ; Ctrl/Cmd ou Maj ajoute à la sélection
     echap: désélectionne
   recherche:
-    noms: "libellé d'un participant ou d'un message, texte d'une note, libellé de chaque branche d'un bloc ; une zone rect (couleur seule) et un bloc sans libellé n'ont pas de nom (depuis 1.3.0)"
-    comparaison: "contient le texte, sans tenir compte de la casse, des accents, des espaces répétés ni des retours à la ligne <br>"
-    ordre: "noms égaux au texte, puis qui commencent par lui, puis qui le contiennent ; dans chaque groupe, ordre du document (participants d'abord) ; un résultat par objet"
+    vue: "le diagramme est la seule vue : chaque objet (Item) y a une place, une seule"
+    objets: "tous les Items : participants, messages, notes, blocs — un résultat par objet"
+    libelle: "le nom dessiné : libellé d'un participant ou d'un message, texte d'une note, libellés des branches d'un bloc séparés par « / » ; la clé pour un objet sans nom (zone rect, couleur seule ; bloc sans libellé) (depuis 2.0.0 : ces objets étaient exclus)"
+    comparaison: "le libellé contient le texte, sans tenir compte de la casse, des accents, des espaces répétés ni des retours à la ligne <br>"
+    ordre: "libellés qui commencent par le texte, puis les autres ; dans chaque groupe, ordre alphabétique du libellé (collation fr, numérique : « étape 9 » avant « étape 10 »), puis de la clé (depuis 2.0.0 : égaux, commençant, contenant, ordre du document)"
+    texte_vide: "tous les objets, par ordre alphabétique (depuis 2.0.0 : [])"
+    delegue: "délégué search présent : il décide (voir delegues.search)"
     interface: "aucune : ni champ ni bouton dans le composant — l'hôte enchaîne search puis select"
   trace:
     geste: "appui sur un participant (sa boîte ou sa ligne de vie) puis glissement jusqu'au destinataire : un message ->> « message » est inséré à la hauteur du relâchement (dans la branche de bloc visée), puis sélectionné et urban-sequence-select émis (un seul urban-sequence-change) ; revenu sur le participant de départ après l'avoir quitté (s'en écarter d'environ 20 px sur le côté, quelle que soit la largeur de sa boîte), ou relâché juste à côté de sa ligne après l'avoir quittée : message vers lui-même, dont la boucle s'affiche en aperçu avant le relâchement ; glissé verticalement le long de sa ligne de vie : barre d'activation (voir activations) ; ailleurs, sans avoir glissé, ou Échap : rien ne change"

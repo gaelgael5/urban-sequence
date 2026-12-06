@@ -892,30 +892,52 @@ export async function wire(mod, { fixturesBase }) {
 
   // Délégué textEditor factice : un éditeur différent de la zone de
   // texte par défaut (c'est le chemin de BlockNote dans Ossie).
+  const textEditor = (container, { value, onChange }) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'delegue-editeur';
+    const titre = document.createElement('div');
+    titre.textContent = 'Éditeur de l\'hôte (factice)';
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.rows = 3;
+    const compteur = document.createElement('small');
+    compteur.textContent = value.length + ' caractères';
+    area.addEventListener('input', () => {
+      onChange(area.value);
+      compteur.textContent = area.value.length + ' caractères';
+    });
+    wrap.append(titre, area, compteur);
+    container.appendChild(wrap);
+    return () => wrap.remove();
+  };
+
+  // Délégué search de l'hôte (contrat : delegues.search) : l'hôte
+  // reprend la main sur la recherche et filtre sur les objets RELIÉS —
+  // ici, aux participants trouvés il ajoute les messages qu'ils
+  // envoient ou reçoivent (from / to). Un hôte réel lirait ses propres
+  // données par objet.extend.reference.cle (la carto d'Ossie).
+  const searchDelegate = (texte, candidats) => {
+    const trouves = candidats.filter((c) => c.trouve);
+    const participants = new Set(trouves
+      .filter((c) => c.objet.kind === 'participant').map((c) => c.cle));
+    const relies = candidats.filter(({ trouve, objet }) => !trouve
+      && objet.kind === 'message'
+      && (participants.has(objet.from) || participants.has(objet.to)));
+    return [ ...trouves, ...relies ].map((c) => c.cle);
+  };
+
   const delegateToggle = document.getElementById('delegue-factice');
-  delegateToggle.addEventListener('change', () => {
-    editor.delegates = delegateToggle.checked
-      ? {
-        textEditor: (container, { value, onChange }) => {
-          const wrap = document.createElement('div');
-          wrap.className = 'delegue-editeur';
-          const titre = document.createElement('div');
-          titre.textContent = 'Éditeur de l\'hôte (factice)';
-          const area = document.createElement('textarea');
-          area.value = value;
-          area.rows = 3;
-          const compteur = document.createElement('small');
-          compteur.textContent = value.length + ' caractères';
-          area.addEventListener('input', () => {
-            onChange(area.value);
-            compteur.textContent = area.value.length + ' caractères';
-          });
-          wrap.append(titre, area, compteur);
-          container.appendChild(wrap);
-          return () => wrap.remove();
-        }
-      }
-      : {};
+  const searchDelegateToggle = document.getElementById('delegue-recherche');
+  const applyDelegates = () => {
+    editor.delegates = {
+      ...(delegateToggle.checked ? { textEditor } : {}),
+      ...(searchDelegateToggle.checked ? { search: searchDelegate } : {})
+    };
+  };
+  delegateToggle.addEventListener('change', applyDelegates);
+  searchDelegateToggle.addEventListener('change', () => {
+    applyDelegates();
+    showMatches();
   });
 
   // Grille de propriétés de l'HÔTE, dans l'onglet « Propriétés » :
@@ -955,33 +977,41 @@ export async function wire(mod, { fixturesBase }) {
   });
 
   // Recherche (contrat : search, select) : l'hôte cherche un objet par
-  // son nom, puis le sélectionne par son slug. select n'émet pas
-  // urban-sequence-select : l'hôte montre lui-même l'objet dans sa
-  // grille, comme après un clic.
+  // son libellé (search est asynchrone : le délégué search peut aller
+  // chercher des données), puis le sélectionne par sa clé. select émet
+  // urban-sequence-select comme un clic : la grille de l'hôte suit
+  // (écouteur ci-dessus). Champ vide : rien n'est listé (search('')
+  // rendrait tous les objets).
   const searchInput = document.getElementById('recherche');
   const searchResults = document.getElementById('resultats-recherche');
   const MAX_MATCHES = 8;
-  function pick(slug) {
-    editor.select(slug);
-    if (!builtinToggle.checked) {
-      grid.show(editor.getSelection(),
-        (id, patch) => editor.update(id, patch), editor);
-      showTab('proprietes');
+  let searchTurn = 0;
+  async function showMatches() {
+    const turn = ++searchTurn;
+    const texte = searchInput.value;
+    let matches;
+    try {
+      matches = texte.trim() === '' ? [] : await editor.search(texte);
+    } catch (error) {
+      if (turn === searchTurn) {
+        searchResults.textContent = String(error);
+      }
+      return;
     }
-  }
-  function showMatches() {
-    const matches = editor.search(searchInput.value);
+    if (turn !== searchTurn) {
+      return; // une frappe plus récente a déjà répondu
+    }
     searchResults.replaceChildren();
-    if (searchInput.value.trim() !== '' && matches.length === 0) {
+    if (texte.trim() !== '' && matches.length === 0) {
       searchResults.textContent = 'aucun objet';
       return;
     }
     for (const match of matches.slice(0, MAX_MATCHES)) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = match.label;
-      button.title = `select('${ match.slug }')`;
-      button.addEventListener('click', () => pick(match.slug));
+      button.textContent = match.libelle;
+      button.title = `select('${ match.cle }')`;
+      button.addEventListener('click', () => editor.select(match.cle));
       searchResults.append(button);
     }
     if (matches.length > MAX_MATCHES) {
@@ -989,13 +1019,14 @@ export async function wire(mod, { fixturesBase }) {
     }
   }
   searchInput.addEventListener('input', showMatches);
-  searchInput.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') {
+  searchInput.addEventListener('keydown', async (event) => {
+    if (event.key !== 'Enter' || searchInput.value.trim() === '') {
       return;
     }
-    const [ first ] = editor.search(searchInput.value);
+    const [ first ] = await editor.search(searchInput.value)
+      .catch(() => []);
     if (first !== undefined) {
-      pick(first.slug);
+      editor.select(first.cle);
     }
   });
   editor.addEventListener('urban-sequence-change', showMatches);

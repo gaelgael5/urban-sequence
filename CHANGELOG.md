@@ -4,6 +4,59 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 2.0.0 — 2026-12-06
+
+Recherche confiée à l'hôte (délégué `search`) et alignement de
+`search` / `select` sur les autres composants urban-* (même contrat
+qu'urban-archimate). Contrat v2.
+
+**Ruptures** (la 1.3.0 a publié un `search` synchrone) :
+
+- `search(text)` devient `search(texte)` **asynchrone** : il rend
+  toujours `Promise<ObjectMatch[]>`, avec ou sans délégué ; un texte
+  qui n'est pas une chaîne fait rejeter la promesse (`TypeError`) au
+  lieu de lever ;
+- le type `SearchMatch { slug, label }` est remplacé par
+  `ObjectMatch { cle, libelle }` (mêmes valeurs, champs renommés) ;
+- ordre des résultats : les libellés qui commencent par le texte,
+  puis les autres, par ordre alphabétique dans chaque groupe
+  (collation fr, numérique), puis par clé — auparavant égaux,
+  commençant, contenant, dans l'ordre du document ;
+- texte vide : tous les objets (auparavant `[]`) ; un objet sans nom
+  (zone `rect`, bloc sans libellé) est désormais cherchable, sa clé
+  lui sert de libellé (il était exclu) ;
+- `select(cle)` rend un booléen : `false`, sans rien changer ni
+  émettre, pour une clé inconnue ou sans diagramme chargé (auparavant
+  `UNKNOWN_ID` levé et `urban-sequence-error` émis) ; il émet
+  désormais `urban-sequence-select` comme un clic (même `detail`,
+  annulable ; la petite fenêtre intégrée ne s'ouvre pas). Il accepte
+  toujours une liste de clés, et amène toute la sélection dans la
+  partie visible (le premier élément seulement en 1.3.0).
+
+Migration : `await editor.search(t)`, `match.cle` / `match.libelle`
+au lieu de `match.slug` / `match.label` ; tester le retour de
+`select` au lieu d'attraper `UNKNOWN_ID` ; un hôte qui mettait sa
+grille à jour après `select` peut s'en remettre à son écouteur
+`urban-sequence-select`.
+
+**Ajouts** :
+
+- délégué facultatif `search(texte, candidats)` dans
+  `UrbanSequenceDelegates` (type `SearchDelegate`) : appelé une fois
+  par `search`, avec tous les objets du diagramme — trouvés d'abord,
+  dans l'ordre par défaut, puis les autres par ordre alphabétique —,
+  il rend les clés à garder, dans l'ordre voulu (tableau ou
+  promesse) ; clés inconnues et doublons ignorés ; son rejet est
+  propagé tel quel, une réponse qui n'est pas un tableau de chaînes
+  donne un `TypeError` ; jamais appelé sans diagramme chargé ;
+  lecture seule, aucun événement ;
+- types `ObjectKey`, `ObjectMatch`, `SearchCandidate`
+  (`{ cle, libelle, trouve, objet }`, `objet` = copie de l'Item
+  vivant, avec son `extend`) et `SearchDelegate` ;
+- démonstration : champ « Recherche » asynchrone, case « Délégué
+  search » (aux participants trouvés, l'hôte ajoute les messages qui
+  les relient).
+
 ## 1.3.0 — 2026-12-06
 
 Ajuster pour lire et dessin au milieu — ajout au contrat
