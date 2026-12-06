@@ -1,6 +1,6 @@
 /**
  * Zoom (contrat : zoom, zoomIn, zoomOut, zoomTo, fit,
- * urban-sequence-zoom, comportements.zoom).
+ * urban-sequence-zoom, comportements.zoom) et centrage du dessin.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -74,7 +74,7 @@ describe('zoom', () => {
   it('« Ajuster à la largeur » : 8 participants sans défilement horizontal', async () => {
     await load(HUIT);
     expect(scroller().scrollWidth).toBeGreaterThan(scroller().clientWidth);
-    zoomButton('Ajuster').click();
+    zoomButton('Ajuster à la largeur').click();
     await until(() => scroller().scrollWidth <= scroller().clientWidth + 1);
     expect(element.zoom).toBeLessThan(1);
     expect(zooms.at(-1).mode).toBe('fit-width');
@@ -85,6 +85,121 @@ describe('zoom', () => {
     element.fit('all');
     await until(() => scroller().scrollHeight <= scroller().clientHeight + 1
       && scroller().scrollWidth <= scroller().clientWidth + 1);
+  });
+
+  it('fit() : petit diagramme agrandi au plafond (150 %) et au milieu', async () => {
+    await load('sequenceDiagram\n  A->>B: un\n');
+    element.fit();
+    expect(element.zoom).toBe(1.5);
+    expect(zooms.at(-1)).toEqual({ zoom: 1.5, mode: 'fit' });
+    await frame();
+    const view = scroller().getBoundingClientRect();
+    const box = svg().getBoundingClientRect();
+    expect(Math.abs((box.left + box.right) / 2
+      - (view.left + view.right) / 2)).toBeLessThan(2);
+    expect(Math.abs((box.top + box.bottom) / 2
+      - (view.top + view.bottom) / 2)).toBeLessThan(2);
+  });
+
+  it('fit() : le plus grand niveau où tout tient, entre les bornes', async () => {
+    await load(exemple);
+    element.fit();
+    const level = element.zoom;
+    expect(level).toBeGreaterThanOrEqual(0.75);
+    expect(level).toBeLessThanOrEqual(1.5);
+    await frame();
+    // tout le dessin est visible sans défiler, sauf si un plancher ou
+    // plafond a été atteint
+    if (level > 0.75 && level < 1.5) {
+      expect(scroller().scrollWidth).toBeLessThanOrEqual(scroller().clientWidth);
+      expect(scroller().scrollHeight).toBeLessThanOrEqual(scroller().clientHeight);
+    }
+  });
+
+  it('fit() : trop haut même à 75 % : plancher, centré en largeur, depuis le haut', async () => {
+    await load(LONG);
+    scroller().scrollTop = 200;
+    element.fit();
+    expect(element.zoom).toBe(0.75);
+    await frame();
+    expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+    expect(scroller().scrollTop).toBe(0);
+    const view = scroller().getBoundingClientRect();
+    const box = svg().getBoundingClientRect();
+    expect(Math.abs((box.left + box.right) / 2
+      - (view.left + view.right) / 2)).toBeLessThan(2);
+    expect(box.top).toBeGreaterThanOrEqual(view.top - 1);
+  });
+
+  it('fit() : trop large même à 75 % : milieu de la largeur montré', async () => {
+    await load(GRAND);
+    element.fit();
+    expect(element.zoom).toBe(0.75);
+    await frame();
+    const s = scroller();
+    expect(s.scrollWidth).toBeGreaterThan(s.clientWidth);
+    expect(Math.abs(s.scrollLeft - (s.scrollWidth - s.clientWidth) / 2))
+      .toBeLessThan(2);
+    expect(s.scrollTop).toBe(0);
+  });
+
+  it('centré à tous les niveaux tant que le dessin est plus petit que la zone', async () => {
+    await load('sequenceDiagram\n  A->>B: un\n');
+    for (const level of [ 0.5, 1, 1.25 ]) {
+      element.zoomTo(level);
+      await frame();
+      const view = scroller().getBoundingClientRect();
+      const box = svg().getBoundingClientRect();
+      expect(Math.abs((box.left + box.right) / 2
+        - (view.left + view.right) / 2)).toBeLessThan(2);
+      expect(Math.abs((box.top + box.bottom) / 2
+        - (view.top + view.bottom) / 2)).toBeLessThan(2);
+    }
+  });
+
+  it('bouton ⤢ « Ajuster pour lire » : mode fit ; un niveau choisi le quitte', async () => {
+    await load(exemple);
+    zoomButton('Ajuster pour lire').click();
+    expect(zooms.at(-1).mode).toBe('fit');
+    element.zoomIn();
+    expect(zooms.at(-1).mode).toBe('fixed');
+  });
+
+  it('le mode seul change (même niveau) : urban-sequence-zoom quand même', async () => {
+    await load('sequenceDiagram\n  A->>B: un\n');
+    element.zoomTo(1.5);
+    expect(zooms.at(-1)).toEqual({ zoom: 1.5, mode: 'fixed' });
+    element.fit();
+    expect(zooms.at(-1)).toEqual({ zoom: 1.5, mode: 'fit' });
+    const count = zooms.length;
+    element.fit(); // rien ne change : pas d'événement
+    expect(zooms.length).toBe(count);
+  });
+
+  it('hôte zoom="fit" : ajusté et centré au chargement, et au redimensionnement', async () => {
+    element.setAttribute('zoom', 'fit');
+    await load('sequenceDiagram\n  A->>B: un\n');
+    await until(() => element.zoom === 1.5);
+    expect(zooms.at(-1).mode).toBe('fit');
+    element.style.width = '320px';
+    element.style.height = '300px';
+    await until(() => element.zoom < 1.5);
+    expect(element.zoom).toBeGreaterThanOrEqual(0.75);
+    await frame();
+    const view = scroller().getBoundingClientRect();
+    const box = svg().getBoundingClientRect();
+    expect(Math.abs((box.left + box.right) / 2
+      - (view.left + view.right) / 2)).toBeLessThan(2);
+  });
+
+  it('fit : la zone rétrécit sans l’élément (barre plus haute) : réajusté', async () => {
+    await load(exemple);
+    element.fit();
+    const first = element.zoom;
+    expect(first).toBeGreaterThan(0.8);
+    root().querySelector('.us-editbar').style.paddingBottom = '140px';
+    await until(() => element.zoom < first - 0.05);
+    expect(zooms.at(-1).mode).toBe('fit');
   });
 
   it('Ctrl + molette : zoom autour du pointeur, le message reste dessous', async () => {

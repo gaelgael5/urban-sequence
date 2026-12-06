@@ -184,6 +184,12 @@ server.listen(0, async () => {
     // (toolbox="none", comme dans Ossie)
     await page.click('details.options summary');
     await page.click('#toolbox-hote');
+    // la barre change de hauteur : laisser le zoom ajusté se recalculer,
+    // puis amener la zone du dessin (centré, où qu'il soit) dans la vue
+    await page.waitForTimeout(200);
+    await page.evaluate(() => document.getElementById('editeur').shadowRoot
+      .querySelector('.urban-sequence-scroll')
+      .scrollIntoView({ block: 'nearest' }));
     const ends = await page.evaluate(() => {
       const root = document.getElementById('editeur').shadowRoot;
       const box = (id) => root.querySelector(`g[data-item-id="${ id }"]`)
@@ -207,7 +213,9 @@ server.listen(0, async () => {
       document.getElementById('editeur').getModel().items.length);
     await page.mouse.move(ends.x1, ends.y1);
     await page.mouse.down();
-    await page.mouse.move(ends.x1 + 30, ends.y1 + 40, { steps: 4 });
+    // un pas de côté, sans sortir de la partie visible
+    await page.mouse.move(ends.x1 + 30, Math.min(ends.y1 + 40, ends.y2),
+      { steps: 4 });
     await page.mouse.move(ends.x2, ends.y2, { steps: 6 });
     await page.mouse.up();
     check('tracé à la souris avec toolbox="none" : message C->>A créé et sélectionné',

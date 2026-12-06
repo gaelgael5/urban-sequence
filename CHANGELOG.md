@@ -4,6 +4,34 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 1.3.0 — 2026-12-06
+
+Ajuster pour lire et dessin au milieu — ajout au contrat
+(`fit(mode?)`, mode `fit`, `comportements.zoom.lisible` et
+`.centrage`), rien de retiré :
+
+- `fit()` sans argument (ou `fit('fit')`, attribut `zoom="fit"`) : le
+  plus grand niveau où tout le dessin tient dans la zone, borné à
+  75–150 % pour rester lisible ; trop grand même à 75 % : le milieu
+  de la largeur et le haut du dessin sont montrés ; le mode tient au
+  redimensionnement et au rechargement, jusqu'à ce qu'un niveau soit
+  choisi ;
+- `urban-sequence-zoom` annonce le mode `fit`, et part aussi quand
+  seul le mode change (même niveau) ;
+- le dessin plus petit que la zone est au milieu, sur les deux axes,
+  à tous les niveaux (il était collé en haut à gauche) ; pendant le
+  tracé d'un message, il ne bouge pas sous le pointeur ;
+- le bouton ⤢ de la barre passe à `fit()` (« Ajuster pour lire » ;
+  il faisait « Tout afficher », toujours disponible par
+  `fit('all')`) ;
+- `fit()` appelé sans argument faisait jusqu'ici `fit('width')`
+  (usage hors contrat, la signature demandait un mode) ;
+- `fit('width')` / `fit('all')` laissent désormais la même marge à
+  droite qu'à gauche (dessin au milieu) : niveau très légèrement
+  inférieur à celui de la 1.2 ;
+- démonstration : zoom « fit » par défaut quand aucun choix n'est
+  retenu.
+
 ## 1.2.0 — 2026-12-05
 
 Barres d'activation colorables par l'hôte (ajout au contrat, nouvelle
