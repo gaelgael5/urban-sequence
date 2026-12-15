@@ -58,6 +58,9 @@ export interface MessageShape {
   descriptionHint?: string;
   /** Texte du marqueur de référence (annexe : reference). */
   referenceHint?: string;
+  /** Type de l'objet lié (reference.type d'une référence valide) : la
+   * clé de son style imposé par l'hôte (setReferenceStyles). */
+  referenceType?: string;
   lines: string[];
   number: number | null;
   fromX: number;
@@ -155,6 +158,18 @@ function referenceOf(item: { extend: Record<string, unknown> }):
     ? reference.nom.trim() : reference.cle.trim();
   return typeof reference.type === 'string' && reference.type.trim() !== ''
     ? `${ name } (${ reference.type.trim() })` : name;
+}
+
+/** Type de l'objet lié par une référence valide (cle texte non vide,
+ * comme le marqueur), tel qu'écrit : clé du style de l'hôte. */
+function referenceTypeOf(item: { extend: Record<string, unknown> }):
+  string | undefined {
+  const reference = item.extend['reference'] as
+    { cle?: unknown; type?: unknown } | null | undefined;
+  return reference !== null && typeof reference === 'object'
+    && typeof reference.cle === 'string' && reference.cle.trim() !== ''
+    && typeof reference.type === 'string'
+    ? reference.type : undefined;
 }
 
 /** Début de la description d'un item (annexe), en texte brut, pour
@@ -437,6 +452,7 @@ export function layoutDiagram(
             id: row.item.id,
             descriptionHint: hintOf(row.item),
             referenceHint: referenceOf(row.item),
+            referenceType: referenceTypeOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],
@@ -456,6 +472,7 @@ export function layoutDiagram(
             id: row.item.id,
             descriptionHint: hintOf(row.item),
             referenceHint: referenceOf(row.item),
+            referenceType: referenceTypeOf(row.item),
             lines,
             number: row.item.number,
             fromX: xs[a],

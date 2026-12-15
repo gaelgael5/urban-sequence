@@ -11,6 +11,11 @@ items:
   m-7f3a:
     description: |
       Création d'une commande depuis le panier validé.
+    reference: { cle: FLX-COMMANDE, type: flux, nom: "Flux commande" }
+  m-91c2:
+    reference: { cle: FLX-CONFIRMATION, type: flux, nom: "Confirmation de commande" }
+  m-0b44:
+    reference: { cle: EVT-RUPTURE, type: evenement, nom: "Rupture de stock" }
   b-2k9d:
     description: |
       La disponibilité du stock est vérifiée **avant** tout débit.

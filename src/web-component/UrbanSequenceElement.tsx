@@ -13,6 +13,7 @@ import {
   type HistoryDetail,
   type ZoomMode,
   type Item,
+  type MessageStyle,
   type ObjectKey,
   type ObjectMatch,
   type Participant,
@@ -39,6 +40,11 @@ import type {
 } from '../contract/exportTypes.ts';
 import { exportCapabilities } from '../export/capabilities.ts';
 import { searchCandidates, searchModel } from '../model/search.ts';
+import {
+  messageStylesObject,
+  sanitizeMessageStyles,
+  type MessageStyles
+} from '../render/messageStyles.ts';
 import { runExport, type ExportSource } from '../export/exportDiagram.ts';
 import {
   MERMAID_PARTICIPANT_TYPES,
@@ -1589,6 +1595,9 @@ export class UrbanSequenceElement extends HTMLElement {
   /** Icônes de l'hôte (contrat : icons), catalogue brut et assaini. */
   #iconCatalog: Record<string, string> = {};
   #icons: Map<string, PreparedIcon> = new Map();
+  /** Styles des messages imposés par l'hôte, par type d'objet lié
+   * (contrat : setReferenceStyles) ; jamais enregistrés. */
+  #messageStyles: MessageStyles = new Map();
   #zoomMode: ZoomMode = 'fixed';
   /** Dernier niveau / mode annoncé par urban-sequence-zoom. */
   #reportedZoom: { zoom: number; mode: ZoomMode } = { zoom: 1, mode: 'fixed' };
@@ -2122,6 +2131,28 @@ export class UrbanSequenceElement extends HTMLElement {
     this.#refreshDiagram();
   }
 
+  /**
+   * Style du trait des messages selon le type de leur objet lié
+   * (contrat : setReferenceStyles) : remplace toute la table ; {} :
+   * rien d'imposé. Un message dont la référence (valide) a pour type
+   * une clé de la table prend ce style ; un champ absent garde le trait
+   * de la flèche Mermaid. Valeurs invalides ignorées champ par champ,
+   * avec un avertissement en console, sans exception. Permis avant
+   * l'ajout au document et en lecture seule ; visible tout de suite ;
+   * jamais enregistré (ni .mmd, ni annexe) ; n'émet rien.
+   */
+  setReferenceStyles(styles: Record<string, MessageStyle>): void {
+    this.#messageStyles = sanitizeMessageStyles(styles, (message) =>
+      console.warn(`urban-sequence : setReferenceStyles — ${ message }`));
+    this.#refreshDiagram(false);
+  }
+
+  /** La table retenue par setReferenceStyles (valeurs valides
+   * seulement), en copie (contrat : getReferenceStyles). */
+  getReferenceStyles(): Record<string, MessageStyle> {
+    return messageStylesObject(this.#messageStyles);
+  }
+
   /** Écart minimal entre deux participants voisins, bord à bord, en
    * px (contrat : participantGap, attribut participant-gap) ; défaut 42
    * ; valeur invalide → défaut. Les libellés longs élargissent
@@ -2192,7 +2223,11 @@ export class UrbanSequenceElement extends HTMLElement {
         kind: 'diagram',
         svg: renderSvg(this.#lastLayout, livePalette(),
           new Set(this.#selection), this.#scale,
-          { icons: this.#icons, selectedActivation: this.#selectedBar })
+          {
+            icons: this.#icons,
+            selectedActivation: this.#selectedBar,
+            messageStyles: this.#messageStyles
+          })
       };
     this.#render();
   }
@@ -3488,7 +3523,8 @@ export class UrbanSequenceElement extends HTMLElement {
         this.#state = {
           kind: 'diagram',
           svg: renderSvg(this.#traceLayout, livePalette(),
-            new Set(this.#selection), this.#scale, { icons: this.#icons })
+            new Set(this.#selection), this.#scale,
+            { icons: this.#icons, messageStyles: this.#messageStyles })
         };
       }
     }
@@ -4499,7 +4535,7 @@ export class UrbanSequenceElement extends HTMLElement {
     const model = this.#doc?.getRenderModel()
       ?? { title: null, autonumber: false, participants: [], rows: [] };
     return Promise.resolve(svgOfModel(model, resolvedPalette(this),
-      this.participantGap, this.#icons));
+      this.participantGap, this.#icons, this.#messageStyles));
   }
 
   /** Ce que le composant sait exporter (standard d'export urban-*,
@@ -4531,7 +4567,8 @@ export class UrbanSequenceElement extends HTMLElement {
     return runExport(source, request, {
       palette: resolvedPalette(this),
       participantGap: this.participantGap,
-      icons: this.#icons
+      icons: this.#icons,
+      messageStyles: this.#messageStyles
     });
   }
 
