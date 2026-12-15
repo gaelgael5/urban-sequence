@@ -64,6 +64,28 @@ avec les mêmes champs qu'urban-bpmn et urban-dmn —
 `cle` : il montre un pictogramme de lien sur le message ou le
 participant, avec le nom en info-bulle (absent des exports).
 
+Styler les messages selon le type de leur objet lié : l'hôte envoie
+la même table qu'à `urban-archimate` pour ses relations —
+
+```js
+editor.setReferenceStyles({
+  flux: { motif: 'plein', couleur: '#c0392b', epaisseur: 2 },
+  evenement: { motif: 'pointilles', couleur: '#2e6fd8' }
+});
+```
+
+Un message dont la `reference` a pour type une clé de la table prend
+ce style ; un champ absent garde le trait de la flèche Mermaid (un
+`-->>` avec `{ couleur }` reste en tirets), `motif` le remplace (la
+pointe reste celle de la flèche et prend la couleur). Le changement
+se voit tout de suite et suit l'édition (lier, délier un objet). Le
+style n'est jamais enregistré : `.mmd` et annexe identiques avec ou
+sans table. `exportSvg` et `exportDiagram` le dessinent ; `toSvg` et
+`exportDocument` le reçoivent par l'option `referenceStyles`. Valeur
+invalide (motif inconnu, épaisseur hors de 1 à 6, couleur vide) :
+ignorée avec un avertissement en console. `{}` retire tout ;
+`getReferenceStyles()` relit la table retenue.
+
 Rattacher le diagramme entier à des objets de l'hôte : quand rien
 n'est sélectionné, la grille de l'hôte écrit leurs références (mêmes
 champs) dans l'entrée `diagram` de l'annexe —

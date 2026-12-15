@@ -52,6 +52,21 @@ export interface ObjectReference {
   nom?: string;
 }
 
+/** Style du trait d'un message, imposé par l'hôte selon le type de son
+ * objet lié (setReferenceStyles) — même forme que le RelationStyle
+ * d'urban-archimate : l'hôte envoie la même table aux deux composants.
+ * Un champ absent garde le trait donné par la flèche Mermaid. Jamais
+ * enregistré (ni dans le .mmd, ni dans l'annexe). Depuis 2.1.0. */
+export interface MessageStyle {
+  /** Motif du trait ; remplace celui de la flèche Mermaid (la pointe
+   * reste celle de la flèche). */
+  motif?: 'plein' | 'tirets' | 'pointilles';
+  /** Couleur CSS du trait et de sa pointe. */
+  couleur?: string;
+  /** Épaisseur du trait, en px, de 1 à 6. */
+  epaisseur?: number;
+}
+
 /** Entrée d'annexe d'un item : description Markdown, icône, référence
  * vers un objet de l'hôte (message ou participant, info-bulle du
  * marqueur = nom), clés libres de l'hôte. */

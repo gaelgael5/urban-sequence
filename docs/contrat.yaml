@@ -106,6 +106,11 @@ modele:
     trouve: "boolean — verdict de la recherche du composant : son libellé contient le texte"
     objet: "Item — données vivantes de l'objet : l'Item tel que getModel() le rend au moment de l'appel (modifications de la session comprises, enregistrées ou non), avec son extend (dont reference, l'objet de l'hôte) ; une copie : la modifier ne change pas le diagramme ; une relation est un message, qui porte from et to"
     depuis: "2.0.0 — reçu par le délégué search"
+  MessageStyle:
+    motif: "plein | tirets | pointilles — facultatif ; remplace le motif de la flèche Mermaid, la pointe reste celle de la flèche"
+    couleur: "string — facultatif ; couleur CSS du trait et de sa pointe"
+    epaisseur: "number — facultatif ; épaisseur du trait en px, de 1 à 6"
+    depuis: "2.1.0 — même forme que le RelationStyle d'urban-archimate (l'hôte envoie la même table aux deux composants) ; voir comportements.styles_messages"
   description: chaque Item expose aussi « extend » = son entrée de l'annexe (objet, peut être vide)
   Modele: "getModel() → { autonumber, participants: [Participant], items: [Item], extend } — extend = l'entrée diagram de l'annexe (objet, peut être vide ; une copie)"
 
@@ -128,6 +133,9 @@ methodes:
   "getSource()": "→ { mermaid, extend } — réécriture sans perte (commentaires, ordre, lignes inconnues)"
   "getModel()": "→ { autonumber, participants, items, extend } (extend : entrée du diagramme entier dans l'annexe)"
   "getDiagramSvg()": "→ Promise<string>, pour une vignette"
+  # styles imposés par l'hôte (voir comportements.styles_messages)
+  "setReferenceStyles(styles)": "styles : { <type de l'objet lié>: MessageStyle } — remplace toute la table ({} : rien d'imposé) ; valeurs invalides ignorées champ par champ, avertissement en console, sans exception ; permis avant l'ajout au document et en readonly ; n'émet rien, jamais enregistré (depuis 2.1.0)"
+  "getReferenceStyles()": "→ { <type>: MessageStyle } — la table retenue (valeurs valides seulement), en copie (depuis 2.1.0)"
   # sélection et recherche (voir comportements.recherche)
   "select(cle)": "→ boolean — sélectionne par programme ; cle : une clé (la cle d'un ObjectMatch) ou une liste de clés, [] désélectionne ; amène la sélection dans la partie visible si elle est hors de vue (défilement seul, zoom inchangé) ; émet urban-sequence-select comme un clic (même detail, annulable ; la petite fenêtre intégrée, placée au pointeur, ne s'ouvre pas) ; → false, sans rien changer ni émettre, si une clé ne désigne aucun objet ou si aucun diagramme n'est chargé ; ni cle ni liste → TypeError ; marche en readonly (depuis 2.0.0 : rend un boolean et émet urban-sequence-select ; auparavant UNKNOWN_ID et aucun événement)"
   "getSelection()": "→ [Item]"
@@ -276,6 +284,16 @@ comportements:
     dessin_diagramme: rien sur le dessin ni dans les exports pour les références du diagramme ; c'est l'hôte qui les montre
     edition_diagramme: "updateDiagram émet urban-sequence-change et s'annule comme toute modification ; readonly → READONLY ; Mermaid illisible : l'annexe est modifiée quand même (sans historique), rien n'est perdu"
     python: urban_sequence.parse rend le même extend (références du diagramme comprises)
+  styles_messages:
+    principe: "l'hôte impose le trait des messages selon le type de leur objet lié : setReferenceStyles({ flux: { motif: plein, couleur: '#c0392b', epaisseur: 2 } }) (depuis 2.1.0)"
+    application: "un message dont la reference est valide (cle texte non vide) et dont reference.type est une clé de la table prend ce style ; sans reference, reference mal formée ou type absent de la table : trait de la flèche Mermaid, inchangé"
+    champs: "un champ absent garde le trait de la flèche Mermaid : un message -->> avec { couleur } reste en tirets, dans la couleur ; motif remplace le motif de la flèche (-->> avec { motif: plein } : trait plein), la pointe reste celle de la flèche et prend la couleur ; tirets et pointillés suivent l'épaisseur"
+    validation: "champ par champ : motif hors de plein / tirets / pointilles, epaisseur hors de 1 à 6 (ou pas un nombre), couleur vide ou invalide, champ inconnu, style qui n'est pas un objet → ignoré, avertissement en console, jamais d'exception ; table qui n'est pas un objet → {}"
+    mise_a_jour: "visible tout de suite, sans recharger ; suit l'édition : lier, délier ou changer le type de l'objet d'un message change son trait aussitôt ; la table reste appliquée après setSource / import"
+    selection: "un message stylé sélectionné ou survolé prend la couleur d'accent, sans s'amincir"
+    stockage: "jamais enregistré : le .mmd et l'annexe sont identiques avec ou sans styles ; aucun événement, aucune entrée d'historique ; exportMermaid / exportPlantUml inchangés"
+    exports: "exportSvg, getDiagramSvg et exportDiagram (svg, png) dessinent le style ; les fonctions pures toSvg et exportDocument le reçoivent par l'option referenceStyles"
+    hors_champ: "participants et notes : aucun style"
   icones:
     dessin: "un participant (ou acteur) dont l'annexe porte « icon: nom » présent dans icons est dessiné avec l'icône au-dessus de son nom (taille fixe, en haut et en bas), à la place du bonhomme d'un acteur ; elle suit le thème si le SVG utilise currentColor"
     inconnu: "nom absent du catalogue ou catalogue vide : dessin par défaut, sans avertissement"
@@ -311,7 +329,7 @@ comportements:
 # ---------------------------------------------------------------------------
 import_export:
   principe: le Mermaid reste le seul format stocké ; PlantUML et SVG sont des conversions
-  fonctions_pures: "les conversions sont aussi exportées par le module, sans élément : fromPlantUml(text), toPlantUml(mermaid), toSvg(mermaid), exportDocument({ mermaid, extend? }, request, { palette?, participantGap?, icons? }) → Promise<ExportResult> (mêmes requête, résultat et erreurs que exportDiagram ; Mermaid illisible → EXPORT_FAILED, depuis 1.2.0)"
+  fonctions_pures: "les conversions sont aussi exportées par le module, sans élément : fromPlantUml(text), toPlantUml(mermaid), toSvg(mermaid, { palette?, participantGap?, icons?, extend?, referenceStyles? }), exportDocument({ mermaid, extend? }, request, { palette?, participantGap?, icons?, referenceStyles? }) → Promise<ExportResult> (mêmes requête, résultat et erreurs que exportDiagram ; Mermaid illisible → EXPORT_FAILED, depuis 1.2.0) ; referenceStyles : la table de setReferenceStyles, validée de même (depuis 2.1.0)"
   import_mermaid: "tolérant : les constructions non éditables sont conservées telles quelles (lignes inconnues)"
   mermaid: "version compatible : Mermaid 11 (vérifiée en test avec 11.17.2) ; un « ; » dans un texte est écrit #59; (Mermaid le refuse brut), les codes numériques #nn; sont décodés dans le modèle ; la configuration participant A@{ … } est lue et conservée ; un texte chargé tel quel est réécrit sans perte, exportMermaid rend toujours un texte valide"
   import_plantuml:

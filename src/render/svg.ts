@@ -20,6 +20,11 @@ import {
   type MessageShape
 } from './layout.ts';
 import type { Palette } from './palette.ts';
+import {
+  messageStyleSheet,
+  type MessageStyles,
+  type MessageStyleUse
+} from './messageStyles.ts';
 
 const SELF_LOOP_W = 30;
 const SELF_LOOP_H = 18;
@@ -75,12 +80,14 @@ function referenceMark(text: string, cx: number, cy: number): string {
     + '</g></g>';
 }
 
-function messageSvg(message: MessageShape, attrs: string): string {
+function messageSvg(message: MessageShape, attrs: string,
+  style: MessageStyleUse | null): string {
   const { dashed, marker } = arrowStyle(message.arrow);
-  const lineClass = `us-msg-line${ dashed ? ' us-dashed' : '' }`;
+  const lineClass = `us-msg-line${ dashed ? ' us-dashed' : '' }`
+    + (style === null ? '' : ` ${ style.className }`);
   const markerAttr = marker === null
     ? ''
-    : ` marker-end="url(#us-${ marker })"`;
+    : ` marker-end="url(#us-${ marker }${ style?.markerSuffix ?? '' })"`;
   const parts: string[] = [];
 
   const anchor = message.self ? 'start' : 'middle';
@@ -189,11 +196,19 @@ export function renderSvg(
     /** Export selon le standard : marge (px, à la place de la marge
      * propre de la mise en page) et fond (null : transparent). */
     frame?: { margin: number; background: string | null };
+    /** Styles des messages imposés par l'hôte, par type d'objet lié
+     * (contrat : setReferenceStyles), déjà validés. */
+    messageStyles?: MessageStyles;
   } = {}
 ): string {
   if (options.exportMode) {
     layout = withoutHints(layout);
   }
+  // styles de l'hôte : calculés d'abord, leurs règles et leurs pointes
+  // vont dans <style> et <defs>
+  const sheet = messageStyleSheet(options.messageStyles, palette.text);
+  const messageUses = layout.messages.map(
+    (message) => sheet.use(message.referenceType));
   const out: string[] = [];
   const groupAttrs = (id: string) =>
     `data-item-id="${ esc(id) }"`
@@ -235,6 +250,7 @@ export function renderSvg(
     + `markerWidth="9" markerHeight="9" orient="auto-start-reverse">`
     + `<path d="M 2 2 L 8 8 M 8 2 L 2 8" fill="none" `
     + `stroke="${ palette.text }" stroke-width="1.6"/></marker>`
+    + sheet.markers()
     + '</defs>');
 
   out.push(
@@ -290,6 +306,7 @@ export function renderSvg(
     + `g.us-selected .us-actor-figure line,`
     + `g.us-selected .us-actor-figure circle{`
     + `stroke:${ palette.accent };stroke-width:2;}`
+    + sheet.css()
     + '</style>');
 
   if (options.frame !== undefined && options.frame.background !== null) {
@@ -385,9 +402,9 @@ export function renderSvg(
   }
 
   // messages
-  for (const message of layout.messages) {
-    out.push(messageSvg(message, groupAttrs(message.id)));
-  }
+  layout.messages.forEach((message, index) => {
+    out.push(messageSvg(message, groupAttrs(message.id), messageUses[index]));
+  });
 
   // lignes inconnues : repère discret + info-bulle
   for (const unknown of layout.unknowns) {

@@ -16,7 +16,7 @@ import type {
   ExportResult,
   ExportWarning
 } from '../contract/exportTypes.ts';
-import type { SequenceExtend } from '../contract/types.ts';
+import type { MessageStyle, SequenceExtend } from '../contract/types.ts';
 import { ExportError, UrbanSequenceError } from '../errors.ts';
 import {
   MERMAID_PARTICIPANT_TYPES,
@@ -32,7 +32,8 @@ import {
   plantUmlOfModel,
   type PlantUmlReport
 } from '../convert/toPlantUml.ts';
-import { svgDrawing } from '../convert/toSvg.ts';
+import { pureMessageStyles, svgDrawing } from '../convert/toSvg.ts';
+import type { MessageStyles } from '../render/messageStyles.ts';
 import { EXPORT_FORMATS } from './capabilities.ts';
 import { fontFallback, rasterize } from './raster.ts';
 
@@ -48,6 +49,8 @@ export interface ExportContext {
   palette: Palette;
   participantGap?: number;
   icons: ReadonlyMap<string, PreparedIcon>;
+  /** Styles des messages par type d'objet lié (setReferenceStyles). */
+  messageStyles?: MessageStyles;
 }
 
 type Options = Record<string, ExportOptionValue>;
@@ -259,11 +262,11 @@ export async function runExport(source: ExportSource, request: unknown,
       if (format.id === 'svg') {
         content = '<?xml version="1.0" encoding="UTF-8"?>\n'
           + svgDrawing(model, colors, context.participantGap,
-            context.icons, frame).svg;
+            context.icons, frame, context.messageStyles).svg;
       } else {
         const scale = Number(options.scale);
         const drawing = svgDrawing(model, colors, context.participantGap,
-          context.icons, { ...frame, scale });
+          context.icons, { ...frame, scale }, context.messageStyles);
         content = await rasterize(drawing.svg, drawing.width * scale,
           drawing.height * scale);
         const fallback = fontFallback(colors.fontFamily);
@@ -373,6 +376,9 @@ export interface ExportDocumentOptions {
   participantGap?: number;
   /** Catalogue d'icônes de l'hôte (contrat : icons). */
   icons?: Record<string, string>;
+  /** Styles des messages par type d'objet lié (contrat :
+   * setReferenceStyles), depuis 2.1.0. */
+  referenceStyles?: Record<string, MessageStyle>;
 }
 
 /**
@@ -389,7 +395,10 @@ export function exportDocument(
   const context: ExportContext = {
     palette: { ...DEFAULTS, ...options.palette },
     participantGap: options.participantGap,
-    icons: prepareIcons(options.icons)
+    icons: prepareIcons(options.icons),
+    ...(options.referenceStyles === undefined ? {} : {
+      messageStyles: pureMessageStyles(options.referenceStyles)
+    })
   };
   let source: ExportSource;
   if (typeof input?.mermaid !== 'string') {

@@ -18,6 +18,11 @@ import { createMeasurer } from '../render/measure.ts';
 import { prepareIcons, type PreparedIcon } from '../render/icons.ts';
 import { DEFAULTS, type Palette } from '../render/palette.ts';
 import { renderSvg } from '../render/svg.ts';
+import {
+  sanitizeMessageStyles,
+  type MessageStyles
+} from '../render/messageStyles.ts';
+import type { MessageStyle } from '../contract/types.ts';
 
 export interface ToSvgOptions {
   /** Couleurs et police (défaut : l'apparence par défaut du composant). */
@@ -27,8 +32,19 @@ export interface ToSvgOptions {
   /** Catalogue d'icônes de l'hôte (contrat : icons) ; le choix d'un
    * participant est dans l'annexe (`extend`). */
   icons?: Record<string, string>;
-  /** Annexe .extend.yaml (objet ou texte), pour les icônes. */
+  /** Annexe .extend.yaml (objet ou texte), pour les icônes et les
+   * références des messages. */
   extend?: Parameters<typeof normalizeExtend>[0];
+  /** Styles des messages par type d'objet lié (contrat :
+   * setReferenceStyles), validés de la même façon (depuis 2.1.0). */
+  referenceStyles?: Record<string, MessageStyle>;
+}
+
+/** Table de styles d'une fonction pure : validée, avertissements en
+ * console. */
+export function pureMessageStyles(input: unknown): MessageStyles {
+  return sanitizeMessageStyles(input,
+    (message) => console.warn(`urban-sequence : referenceStyles — ${ message }`));
 }
 
 const measure = createMeasurer();
@@ -63,7 +79,9 @@ export interface SvgFrame {
 export function svgDrawing(model: RenderModel, palette: Palette,
   participantGap?: number,
   icons: ReadonlyMap<string, PreparedIcon> = new Map(),
-  frame?: SvgFrame): { svg: string; width: number; height: number } {
+  frame?: SvgFrame,
+  messageStyles?: MessageStyles)
+  : { svg: string; width: number; height: number } {
   const safe = withGenericFont(palette);
   const scale = frame?.scale ?? 1;
   const layout = layoutDiagram(model, safe.fontFamily, measure,
@@ -96,6 +114,7 @@ export function svgDrawing(model: RenderModel, palette: Palette,
     svg: renderSvg(layout, safe, new Set(), scale, {
       exportMode: true,
       icons,
+      messageStyles,
       ...(frame === undefined ? {} : {
         frame: { margin: frame.margin, background: frame.background }
       })
@@ -108,8 +127,10 @@ export function svgDrawing(model: RenderModel, palette: Palette,
 /** SVG d'un modèle de rendu (interne : partagé avec l'élément). */
 export function svgOfModel(model: RenderModel, palette: Palette,
   participantGap?: number,
-  icons: ReadonlyMap<string, PreparedIcon> = new Map()): string {
-  return svgDrawing(model, palette, participantGap, icons).svg;
+  icons: ReadonlyMap<string, PreparedIcon> = new Map(),
+  messageStyles?: MessageStyles): string {
+  return svgDrawing(model, palette, participantGap, icons, undefined,
+    messageStyles).svg;
 }
 
 /** Mermaid → SVG autonome, sans élément dans la page. Lève
@@ -124,5 +145,7 @@ export function toSvg(mermaid: string, options: ToSvgOptions = {}): string {
   const doc = new SequenceDocument(parsed, normalizeExtend(options.extend));
   return svgOfModel(doc.getRenderModel(),
     { ...DEFAULTS, ...options.palette }, options.participantGap,
-    prepareIcons(options.icons));
+    prepareIcons(options.icons),
+    options.referenceStyles === undefined
+      ? undefined : pureMessageStyles(options.referenceStyles));
 }

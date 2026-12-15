@@ -4,6 +4,36 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 2.1.0 — 2026-12-15
+
+Style des messages imposé par l'hôte selon le type de l'objet lié —
+ajout au contrat (`setReferenceStyles`, `getReferenceStyles`, type
+`MessageStyle`, `comportements.styles_messages`, option
+`referenceStyles` de `toSvg` et `exportDocument`), rien de retiré :
+
+- `setReferenceStyles({ <type>: { motif?, couleur?, epaisseur? } })`
+  remplace toute la table (`{}` : rien d'imposé) ; même forme que le
+  `RelationStyle` d'urban-archimate, l'hôte envoie la même table aux
+  deux composants ;
+- un message dont la `reference` (valide) a pour type une clé de la
+  table prend ce style : `motif` (plein, tirets, pointillés) remplace
+  celui de la flèche Mermaid, la pointe reste celle de la flèche ;
+  `couleur` colore le trait et la pointe ; `epaisseur` (1 à 6 px)
+  épaissit le trait, tirets et pointillés suivent ; un champ absent
+  garde le trait de la flèche ;
+- visible tout de suite, sans rechargement ; suit l'édition (lier,
+  délier, changer le type) ; gardé après `setSource` ; permis avant
+  l'ajout au document et en lecture seule ;
+- jamais enregistré : `.mmd`, annexe, `exportMermaid`, `exportPlantUml`
+  identiques ; aucun événement, aucun historique ;
+- `exportSvg`, `getDiagramSvg`, `exportDiagram` (SVG, PNG) dessinent
+  le style ;
+- valeurs invalides ignorées champ par champ, avec un avertissement en
+  console, jamais d'exception ;
+- démonstration : exemple « Commande » relié à des flux et à un
+  événement, case « Styles des messages » dans les options
+  d'intégration.
+
 ## 2.0.0 — 2026-12-06
 
 Recherche confiée à l'hôte (délégué `search`) et alignement de

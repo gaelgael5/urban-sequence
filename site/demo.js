@@ -926,6 +926,19 @@ export async function wire(mod, { fixturesBase }) {
     return [ ...trouves, ...relies ].map((c) => c.cle);
   };
 
+  // Styles des messages selon le type de l'objet lié (contrat :
+  // setReferenceStyles) : la même table que l'hôte envoie à
+  // urban-archimate pour ses relations. Jamais enregistrée : le .mmd et
+  // l'annexe ne changent pas.
+  const REFERENCE_STYLES = {
+    flux: { motif: 'plein', couleur: '#c0392b', epaisseur: 2.5 },
+    evenement: { motif: 'pointilles', couleur: '#2e6fd8', epaisseur: 2 }
+  };
+  const stylesToggle = document.getElementById('styles-references');
+  stylesToggle.addEventListener('change', () => {
+    editor.setReferenceStyles(stylesToggle.checked ? REFERENCE_STYLES : {});
+  });
+
   const delegateToggle = document.getElementById('delegue-factice');
   const searchDelegateToggle = document.getElementById('delegue-recherche');
   const applyDelegates = () => {
