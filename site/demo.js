@@ -806,6 +806,32 @@ export async function wire(mod, { fixturesBase }) {
   document.getElementById('import-plantuml')
     .addEventListener('click',
       () => runImport((text) => editor.importPlantUml(text)));
+  // Exemple PlantUML (depuis 2.2.0) : les phases == … == deviennent des
+  // notes sur toute la largeur, les return des messages retour, et
+  // entity / database / queue des formes dessinées.
+  document.getElementById('import-exemple-plantuml')
+    .addEventListener('click', () => {
+      document.getElementById('import-texte').value = [
+        '@startuml',
+        'actor ADMIN',
+        'entity PopUpTraitements',
+        'entity Controller',
+        'database "Base des traitements" as Base',
+        'queue C21Engine',
+        '== Traitement C21 ==',
+        'ADMIN -> PopUpTraitements : Traitement',
+        'activate PopUpTraitements',
+        'PopUpTraitements -> Controller ++ : lancer(C21)',
+        'Controller -> Base ++ : lire paramètres',
+        'return paramètres',
+        'return accepté',
+        'deactivate PopUpTraitements',
+        '== Publish to C21 ==',
+        'ActionMsgOut -> C21Engine : Publish(EventGroup)',
+        '@enduml'
+      ].join('\n');
+      runImport((text) => editor.importPlantUml(text));
+    });
 
   // Boîte à outils de l'hôte (critère du ticket insertion) :
   // toolbox="none" masque celle du composant, l'hôte branche la

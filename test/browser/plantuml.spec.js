@@ -83,17 +83,12 @@ describe('fromPlantUml (fonction pure)', () => {
     void mermaid;
   });
 
-  it('stéréotypes sans équivalent → participant, avec avertissement', () => {
+  it('formes de participants → types Mermaid 11 (depuis 2.2.0), sans avertissement', () => {
     const { mermaid, warnings } = fromPlantUml(
       fixtures['../fixtures/plantuml/02-declarations.puml']);
-    expect(mermaid).toContain('participant Foo2 as Boundary');
+    expect(mermaid).toContain('participant Foo2@{ "type" : "boundary" } as Boundary');
     expect(mermaid).toContain('actor Foo1 as Actor');
-    const motifs = warnings.map((warning) => warning.message);
-    for (const stereotype of [ 'boundary', 'control', 'entity',
-      'database', 'collections', 'queue' ]) {
-      expect(motifs.some((message) => message.includes(stereotype)),
-        stereotype).toBe(true);
-    }
+    expect(warnings).toEqual([]);
   });
 
   it('flèches : correspondances et formes inversées (échange des participants)', () => {
@@ -143,11 +138,13 @@ describe('fromPlantUml (fonction pure)', () => {
     const text = warnings.map((warning) =>
       `${ warning.line }:${ warning.message }`).join('\n');
     for (const motif of [ 'skinparam', 'box',
-      'séparateur', 'délai', 'espacement', 'ref over' ]) {
+      'délai', 'espacement', 'ref over' ]) {
       expect(text.includes(motif), motif).toBe(true);
     }
-    // activate / deactivate sont désormais convertis (barres)
+    // activate / deactivate (barres) et séparateurs (depuis 2.2.0)
+    // sont désormais convertis
     expect(text.includes('activation')).toBe(false);
+    expect(text.includes('séparateur')).toBe(false);
     for (const warning of warnings) {
       expect(warning.code).toBe('PLANTUML_UNSUPPORTED');
       expect(warning.line).toBeGreaterThan(0);

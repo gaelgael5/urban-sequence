@@ -4,6 +4,38 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 2.2.0 — 2026-12-16
+
+Import PlantUML : les phases, les retours et la forme des
+participants ne se perdent plus — ajout au contrat
+(`import_export.import_plantuml`, `export_plantuml`,
+`comportements.icones.formes`), rien de retiré, signature de
+`fromPlantUml` inchangée (`{ mermaid, warnings }`) :
+
+- `== Titre ==` devient une note sur toute la largeur, à sa place :
+  `Note over <premier>,<dernier>: == Titre ==`. Les participants
+  implicites sont alors déclarés avant le premier séparateur, pour
+  que la note ne change pas leur ordre (dans le composant comme dans
+  Mermaid) ;
+- `return libellé` devient le message retour pointillé de la
+  dernière barre ouverte vers son appelant, qui ferme la barre :
+  `B-->>-A: libellé`. Sans barre ouverte : avertissement ; barre sans
+  appelant connu : fermée, avec avertissement ;
+- `boundary`, `control`, `entity`, `database`, `collections`, `queue`
+  deviennent des types de participants Mermaid 11
+  (`participant A@{ "type" : "database" }`), sans avertissement ;
+- le composant **dessine** ces six types : forme UML au-dessus du nom,
+  en tête et en pied, aux couleurs du thème, accent à la sélection.
+  Vaut pour tout texte Mermaid qui porte ces types, pas seulement
+  pour l'import. Une icône de l'hôte (annexe) passe devant ; le
+  modèle (`Participant.type`) ne change pas ; les exports SVG et PNG
+  dessinent la forme ;
+- export PlantUML : une note over `== Titre ==` redonne le séparateur,
+  un type Mermaid 11 redonne son mot-clé (`database A`…) ; un retour
+  s'écrit `B --> A --`, équivalent de `return` ;
+- ce qui est converti n'est plus signalé ; un PlantUML qui se
+  convertissait sans avertissement donne le même Mermaid qu'avant.
+
 ## 2.1.0 — 2026-12-15
 
 Style des messages imposé par l'hôte selon le type de l'objet lié —

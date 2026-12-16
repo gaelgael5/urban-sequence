@@ -13,6 +13,7 @@ import type { Message } from '../contract/types.ts';
 import type {
   RenderModel,
   ActivationEnd,
+  ParticipantShape,
   RenderRow,
   RenderRowBlock
 } from '../model/document.ts';
@@ -46,6 +47,9 @@ export interface ColumnLayout {
   type: 'participant' | 'actor';
   /** Nom de l'icône de l'hôte dessinée au-dessus (annexe : icon). */
   icon?: string;
+  /** Forme du type Mermaid 11 (`@{ "type" : … }`), dessinée au-dessus
+   * de la boîte ; une icône de l'hôte passe devant. */
+  shape?: ParticipantShape;
   lines: string[];
   cx: number;
   boxW: number;
@@ -222,6 +226,7 @@ export function layoutDiagram(
       participant.type === 'actor' ? 48 : 68,
       maxLineWidth(lines, fonts.bold, measure) + 2 * BOX_PAD_X);
     const icon = participant.extend?.icon;
+    const shape = model.shapes?.get(participant.id);
     return {
       id: participant.id,
       descriptionHint: hintOf(participant),
@@ -229,6 +234,7 @@ export function layoutDiagram(
       type: participant.type,
       ...(typeof icon === 'string' && options.iconNames?.has(icon)
         ? { icon } : {}),
+      ...(shape === undefined ? {} : { shape }),
       lines,
       cx: 0,
       boxW,
@@ -238,7 +244,7 @@ export function layoutDiagram(
   const boxH = Math.max(
     ...columns.map((column) => column.lines.length)) * LINE_H + 12;
   const actorExtra = columns.some((column) => column.type === 'actor'
-    || column.icon !== undefined)
+    || column.icon !== undefined || column.shape !== undefined)
     ? 30
     : 0;
   for (const column of columns) {
