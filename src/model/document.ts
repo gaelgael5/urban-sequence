@@ -109,6 +109,10 @@ export interface RenderModel {
   autonumber: false | true | { start: number; step: number };
   participants: Participant[];
   rows: RenderRow[];
+  /** Forme des participants déclarés avec un type Mermaid 11
+   * (`participant A@{ "type" : "database" }`), par id : dessinée par
+   * le rendu, écrite par l'export PlantUML. Absente : aucune. */
+  shapes?: ReadonlyMap<string, ParticipantShape>;
 }
 
 /** Champs modifiables par update(id, patch) — contrat : « modifie un
@@ -127,6 +131,23 @@ export type ActivationEnd =
 export const MERMAID_PARTICIPANT_TYPES: ReadonlySet<string> = new Set([
   'boundary', 'control', 'entity', 'database', 'collections', 'queue'
 ]);
+
+/** Un type de participant Mermaid 11 (forme dessinée). */
+export type ParticipantShape =
+  | 'boundary' | 'control' | 'entity' | 'database' | 'collections'
+  | 'queue';
+
+/** Forme portée par la configuration d'une déclaration `participant`
+ * (`@{ "type" : "database" }`, guillemets facultatifs) ; null si
+ * aucune, ou si le type n'est pas l'un des six de Mermaid 11. */
+export function shapeOfConfig(config: string | undefined): ParticipantShape | null {
+  if (config === undefined) {
+    return null;
+  }
+  const match = config.match(/(?:^@\{|,)\s*"?type"?\s*:\s*"?([A-Za-z]+)"?/);
+  const type = match === null ? '' : match[1].toLowerCase();
+  return MERMAID_PARTICIPANT_TYPES.has(type) ? type as ParticipantShape : null;
+}
 
 /** Position d'insertion hors contrat (geste de tracé d'un message) :
  * avant un élément, ou à la fin d'une branche de bloc (branche vide). */
@@ -608,11 +629,26 @@ export class SequenceDocument {
     };
 
     const rows = toRows(this.#nodes);
+    // forme : celle de la déclaration `participant` (un acteur garde
+    // son bonhomme) — la première déclaration d'un alias compte
+    const shapes = new Map<string, ParticipantShape>();
+    const seen = new Set<string>();
+    this.#walk(this.#nodes, (node) => {
+      if (node.kind === 'participant' && !seen.has(node.alias)) {
+        seen.add(node.alias);
+        const shape = node.keyword === 'participant'
+          ? shapeOfConfig(node.config) : null;
+        if (shape !== null) {
+          shapes.set(node.alias, shape);
+        }
+      }
+    });
     return {
       title,
       autonumber: this.#autonumber,
       participants: model.participants,
-      rows
+      rows,
+      ...(shapes.size > 0 ? { shapes } : {})
     };
   }
 

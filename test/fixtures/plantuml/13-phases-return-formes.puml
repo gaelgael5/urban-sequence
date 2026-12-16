@@ -1,0 +1,18 @@
+@startuml
+' extrait d'un traitement réel : phases, retours et formes
+actor ADMIN
+entity PopUpTraitements
+entity Controller
+database "Base des traitements" as Base
+queue C21Engine
+== Traitement C21 ==
+ADMIN -> PopUpTraitements : Traitement
+activate PopUpTraitements
+PopUpTraitements -> Controller ++ : lancer(C21)
+Controller -> Base ++ : lire paramètres
+return paramètres
+return accepté
+deactivate PopUpTraitements
+== Publish to C21 ==
+ActionMsgOut -> C21Engine : Publish(EventGroup)
+@enduml

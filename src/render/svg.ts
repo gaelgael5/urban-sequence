@@ -10,6 +10,7 @@
  */
 
 import type { PreparedIcon } from './icons.ts';
+import { PARTICIPANT_SHAPES } from './shapes.ts';
 import type { ArrowKind } from '../contract/types.ts';
 import {
   ACTIVATION_W,
@@ -425,12 +426,19 @@ export function renderSvg(
       const parts: string[] = [];
       const icon = column.icon === undefined
         ? undefined : options.icons?.get(column.icon);
-      if (icon !== undefined) {
-        // icône de l'hôte à la place du bonhomme, couleur du thème
-        parts.push(`<svg class="us-part-icon" x="${ column.cx - ICON_SIZE / 2 }" `
+      // forme du type Mermaid 11, si l'hôte n'impose pas d'icône
+      const shape = icon === undefined && column.shape !== undefined
+        ? PARTICIPANT_SHAPES[column.shape] : undefined;
+      const drawn = icon ?? shape;
+      if (drawn !== undefined) {
+        // icône de l'hôte (ou forme) à la place du bonhomme, couleur
+        // du thème
+        parts.push(`<svg class="us-part-icon${ shape === undefined ? '' : ' us-part-shape' }" `
+          + (shape === undefined ? '' : `data-shape="${ column.shape }" `)
+          + `x="${ column.cx - ICON_SIZE / 2 }" `
           + `y="${ baseY + 2 }" width="${ ICON_SIZE }" height="${ ICON_SIZE }" `
-          + `viewBox="${ icon.viewBox }" overflow="visible" `
-          + `style="color:${ palette.text }">${ icon.body }</svg>`);
+          + `viewBox="${ drawn.viewBox }" overflow="visible" `
+          + `style="color:${ palette.text }">${ drawn.body }</svg>`);
       }
       if (column.type === 'actor') {
         if (icon === undefined) {

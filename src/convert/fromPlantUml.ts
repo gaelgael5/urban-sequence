@@ -10,9 +10,15 @@
  *   asynchrone ouverte), `-->>` → `--)`, `-x` → `-x`, `--x` → `--x` ;
  *   formes inversées (`<-`, `<--`, `<<-`, `x-`) : participants
  *   échangés ;
- * - stéréotypes sans équivalent (`boundary`, `control`, `entity`,
- *   `database`, `collections`, `queue`) → `participant`, avec
- *   avertissement ;
+ * - `boundary`, `control`, `entity`, `database`, `collections`,
+ *   `queue` → `participant A@{ "type" : … }` (types de participants
+ *   de Mermaid 11, dessinés par le composant ; depuis 2.2.0) ;
+ * - séparateur `== Titre ==` → note sur toute la largeur
+ *   `Note over <premier>,<dernier>: == Titre ==` (l'export PlantUML
+ *   redonne le séparateur ; depuis 2.2.0) ;
+ * - `return libellé` → message retour pointillé de l'activé vers
+ *   son appelant, qui ferme la barre : `B-->>-A: libellé` (depuis
+ *   2.2.0) ;
  * - `group [label]` → `critical label` (le libellé est conservé —
  *   `rect` n'en affiche pas) ; `else` d'un `par` → `and`, d'un
  *   `group`/`critical` → `option` ;
@@ -22,6 +28,9 @@
  */
 
 import { UrbanSequenceError } from '../errors.ts';
+import { SequenceDocument } from '../model/document.ts';
+import { emptyExtend } from '../model/extend.ts';
+import { parseSequence } from '../model/parse.ts';
 import { encodeText } from '../model/text.ts';
 
 export interface PlantUmlWarning {
@@ -124,6 +133,15 @@ function mermaidText(text: string): string {
   return encodeText(unescapePlantUml(text));
 }
 
+/** Types de participants PlantUML qui sont aussi des types Mermaid 11. */
+const SHAPE_KEYWORDS = new Set([
+  'boundary', 'control', 'entity', 'database', 'collections', 'queue'
+]);
+
+/** Marque provisoire d'un séparateur, remplacée en fin de conversion
+ * (la note couvre tous les participants, connus seulement à la fin). */
+const SEPARATOR_MARK = '\u0000separateur ';
+
 function unquote(name: string): string {
   return name.startsWith('"') && name.endsWith('"')
     ? name.slice(1, -1)
@@ -187,6 +205,21 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
     return name;
   };
 
+  // barres ouvertes, la plus récente en dernier, avec leur appelant
+  // (émetteur du message qui les a ouvertes) : cible d'un `return`
+  const activations: Array<{ participant: string; caller: string | null }> = [];
+  let lastMessage: { from: string; to: string } | null = null;
+  const closeActivation = (participant: string) => {
+    for (let k = activations.length - 1; k >= 0; k--) {
+      if (activations[k].participant === participant) {
+        activations.splice(k, 1);
+        return;
+      }
+    }
+  };
+  // séparateurs : titre et ligne, dans l'ordre des marques
+  const separators: Array<{ title: string; line: number }> = [];
+
   const lines = text.split('\n');
   let noteBlock: {
     header: string;
@@ -226,14 +259,53 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       /^(activate|deactivate)\s+("[^"]+"|[^\s"#]+)(?:\s+#\S+)?\s*$/i);
     if (activation !== null) {
       sequenceSignals++;
-      out.push(`${ indent() }${ activation[1].toLowerCase() } `
-        + resolve(activation[2]));
+      const participant = resolve(activation[2]);
+      if (activation[1].toLowerCase() === 'activate') {
+        // la barre s'ouvre sur le dernier message reçu : son émetteur
+        // est l'appelant
+        activations.push({
+          participant,
+          caller: lastMessage !== null && lastMessage.to === participant
+            ? lastMessage.from : null
+        });
+      } else {
+        closeActivation(participant);
+      }
+      out.push(`${ indent() }${ activation[1].toLowerCase() } ${ participant }`);
+      continue;
+    }
+
+    // séparateur == Titre == : note sur toute la largeur, posée en fin
+    // de conversion
+    const separator = trimmed.match(/^==\s*(.*?)\s*==$/);
+    if (separator !== null) {
+      separators.push({ title: mermaidText(separator[1]), line: lineNo });
+      out.push(`${ indent() }${ SEPARATOR_MARK }${ separators.length - 1 }`);
+      continue;
+    }
+
+    // return : message retour vers l'appelant de la dernière barre
+    // ouverte, qui la ferme
+    const returned = trimmed.match(/^return\b\s*(.*)$/i);
+    if (returned !== null) {
+      const top = activations.pop();
+      if (top === undefined) {
+        warn(lineNo, 'return sans barre d\'activation ouverte');
+      } else if (top.caller === null) {
+        warn(lineNo, 'return : appelant de la barre inconnu, barre fermée');
+        sequenceSignals++;
+        out.push(`${ indent() }deactivate ${ top.participant }`);
+      } else {
+        sequenceSignals++;
+        lastMessage = { from: top.participant, to: top.caller };
+        out.push(`${ indent() }${ top.participant }-->>-${ top.caller }: `
+          + mermaidText(returned[1]));
+      }
       continue;
     }
 
     // constructions connues comme non converties — avant le reste
     const unsupported: Array<[ RegExp, string ]> = [
-      [ /^==.*==$/, 'séparateur ==' ],
       [ /^\.\.\./, 'délai …' ],
       [ /^\|\|\|/, 'espacement |||' ],
       [ /^ref\b/i, 'ref over' ],
@@ -245,7 +317,6 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       [ /^(header|footer|legend|end\s+legend|caption)\b/i,
         'header / footer / legend' ],
       [ /^(create|destroy)\b/i, 'create / destroy' ],
-      [ /^return\b/i, 'return' ],
       [ /^title$/i, 'titre multiligne' ],
       [ /^autoactivate\b/i, 'autoactivate' ],
       [ /^\/'/, 'commentaire bloc' ]
@@ -302,19 +373,16 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
         display = unquote(declaration[2]);
         alias = aliasOf(declaration[2]);
       }
-      let mermaidKeyword = 'participant';
-      if (keyword === 'actor') {
-        mermaidKeyword = 'actor';
-      } else if (keyword !== 'participant') {
-        warn(lineNo,
-          `stéréotype « ${ keyword } » sans équivalent → participant`);
-      }
+      // actor gardé ; les six formes deviennent des types Mermaid 11
+      const mermaidKeyword = keyword === 'actor' ? 'actor' : 'participant';
+      const config = SHAPE_KEYWORDS.has(keyword)
+        ? `@{ "type" : "${ keyword }" }` : '';
       aliasByName.set(display, alias);
       aliasByName.set(unquote(declaration[2]), alias);
       display = mermaidText(display);
       knownAliases.add(alias);
       sequenceSignals++;
-      out.push(`${ indent() }${ mermaidKeyword } ${ alias }`
+      out.push(`${ indent() }${ mermaidKeyword } ${ alias }${ config }`
         + (display === alias ? '' : ` as ${ display }`));
       continue;
     }
@@ -419,6 +487,12 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
         if (arrow.reversed) {
           [ from, to ] = [ to, from ];
         }
+        if (sign === '-') {
+          closeActivation(from);
+        } else if (sign === '+') {
+          activations.push({ participant: to, caller: from });
+        }
+        lastMessage = { from, to };
         sequenceSignals++;
         out.push(`${ indent() }${ from }${ arrow.arrow }${ sign }${ to }: `
           + mermaidText(message[6] ?? ''));
@@ -460,9 +534,76 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       { line: 1 });
   }
 
+  placeSeparators(out, separators, warn);
+  warnings.sort((left, right) => left.line - right.line); // tri stable
+
   let mermaid = out.join('\n');
   if (!mermaid.endsWith('\n')) {
     mermaid += '\n';
   }
   return { mermaid, warnings };
+}
+
+/** Remplace les marques de séparateur par une note qui couvre tous
+ * les participants, du premier au dernier dans l'ordre du dessin.
+ * Une note cite le dernier participant : s'il n'était pas déclaré, il
+ * passerait devant ceux qui apparaissent plus tard. Les participants
+ * implicites sont donc d'abord déclarés (dans leur ordre), avant le
+ * premier séparateur : l'ordre ne change pas, ni dans le composant ni
+ * dans Mermaid. Sans participant, le séparateur reste non converti. */
+function placeSeparators(out: string[],
+  separators: Array<{ title: string; line: number }>,
+  warn: (line: number, motif: string) => void): void {
+  if (separators.length === 0) {
+    return;
+  }
+  const isMark = (line: string) => line.trimStart().startsWith(SEPARATOR_MARK);
+  const participantsOf = () => {
+    const parsed = parseSequence(
+      out.filter((line) => !isMark(line)).join('\n') + '\n');
+    if (!parsed.ok) {
+      return { ids: [], implicit: [] };
+    }
+    const document = new SequenceDocument(parsed, emptyExtend());
+    const ids = document.getModel().participants
+      .map((participant) => participant.id);
+    return {
+      ids,
+      implicit: ids.filter((id) => !document.isDeclaredParticipant(id))
+    };
+  };
+
+  const initial = participantsOf();
+  const implicit = initial.implicit;
+  let ids = initial.ids;
+  if (implicit.length > 0) {
+    // après la dernière déclaration qui précède le premier séparateur
+    const firstMark = out.findIndex(isMark);
+    let at = 1;
+    for (let i = 1; i < firstMark; i++) {
+      if (/^\s*(participant|actor)\s/.test(out[i])) {
+        at = i + 1;
+      }
+    }
+    out.splice(at, 0, ...implicit.map((id) => `  participant ${ id }`));
+    ids = participantsOf().ids;
+  }
+
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (!isMark(out[i])) {
+      continue;
+    }
+    const indentation = out[i].slice(0, out[i].indexOf(SEPARATOR_MARK));
+    const { title, line } = separators[
+      Number(out[i].trimStart().slice(SEPARATOR_MARK.length))];
+    if (ids.length === 0) {
+      warn(line, 'séparateur == sans participant');
+      out.splice(i, 1);
+      continue;
+    }
+    const first = ids[0];
+    const last = ids[ids.length - 1];
+    out[i] = `${ indentation }Note over ${ first }`
+      + `${ last === first ? '' : `,${ last }` }: == ${ title } ==`;
+  }
 }

@@ -9,14 +9,17 @@
  * Correspondances, symétriques de l'import (fromPlantUml) — tableau
  * au README :
  * - participants : tous déclarés, dans l'ordre du diagramme
- *   (`participant "Libellé" as A`, `actor` gardé) ;
+ *   (`participant "Libellé" as A`, `actor` gardé ; un type Mermaid 11
+ *   `@{ "type" : "database" }` redonne `database`, etc.) ;
  * - flèches : `->>` → `->`, `-->>` → `-->`, `-)` → `->>`, `--)` →
  *   `-->>`, `-x` → `->x`, `--x` → `-->x` ; sans pointe (`->`, `-->`)
  *   → avec pointe (`->`, `-->`), PlantUML n'en a pas d'autre ;
  * - blocs : `alt/else`, `opt`, `loop`, `break`, `critical` gardés ;
  *   `par/and` → `par/else` ; `critical/option` → `critical/else` ;
  *   `rect` → `group` ;
- * - notes : `note left of` / `right of` / `over A, B` ;
+ * - notes : `note left of` / `right of` / `over A, B` ; une note
+ *   `over` dont le texte est `== Titre ==` (séparateur importé)
+ *   redonne le séparateur `== Titre ==` ;
  * - `<br/>` → `\n` ; `autonumber [début [pas]]`, `title` gardés ;
  *   `activate` / `deactivate` gardés ;
  * - texte : `~` (caractère d'échappement de PlantUML) est doublé, puis
@@ -129,6 +132,12 @@ function rowsToPlantUml(rows: RenderRow[], indent: string, out: string[],
         + `${ label === '' ? '' : ` : ${ escapePlantUml(label) }` }`);
     } else if (row.kind === 'note') {
       const { position, participants, text } = row.item;
+      const separator = position === 'over'
+        ? text.match(/^==\s*(.*?)\s*==$/) : null;
+      if (separator !== null) {
+        out.push(`${ indent }== ${ escapePlantUml(separator[1]) } ==`);
+        continue;
+      }
       const where = position === 'over'
         ? `over ${ participants.map(aliasOf).join(', ') }`
         : `${ position } of ${ aliasOf(participants[0]) }`;
@@ -228,7 +237,9 @@ export function plantUmlOfModel(model: RenderModel,
     out.push(`autonumber ${ model.autonumber.start } ${ model.autonumber.step }`);
   }
   for (const participant of model.participants) {
-    const keyword = participant.type === 'actor' ? 'actor' : 'participant';
+    const keyword = participant.type === 'actor'
+      ? 'actor'
+      : (model.shapes?.get(participant.id) ?? 'participant');
     const alias = aliasOf(participant.id);
     out.push(participant.label === alias
       ? `${ keyword } ${ alias }`

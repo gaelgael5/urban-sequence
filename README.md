@@ -245,6 +245,10 @@ composant ne l'embarque pas).
   `collections`, `boundary`, `control`, `entity`) en
   `participant A@{ "type" : "database" }` ; les autres icônes restent
   dans l'annexe. Cette syntaxe est relue et conservée.
+- Depuis 2.2.0, ces six types sont **dessinés** : forme UML du type
+  au-dessus du nom du participant (comme une icône, aux couleurs du
+  thème). Une icône de l'annexe passe devant ; un type inconnu garde
+  la boîte ordinaire.
 
 ## Exports selon le standard urban-*
 
@@ -311,17 +315,22 @@ documentés :
 | `->>` / `-->>` (flèche fine) | `-)` / `--)` (asynchrone) |
 | `-x` / `--x` | `-x` / `--x` |
 | `<-`, `<--`, `x-`… (inversées) | participants échangés |
-| `boundary`, `control`, `entity`, `database`, `collections`, `queue` | `participant` + avertissement |
+| `boundary`, `control`, `entity`, `database`, `collections`, `queue` | `participant A@{ "type" : "database" }` — type de participant Mermaid 11, dessiné par le composant (forme au-dessus du nom) |
+| `== Titre ==` (séparateur) | `Note over <premier>,<dernier>: == Titre ==` — note sur toute la largeur, à sa place ; les participants implicites sont alors déclarés, pour garder leur ordre |
+| `return libellé` | `B-->>-A: libellé` — message retour pointillé de la dernière barre ouverte vers son appelant, qui ferme la barre |
+| `activate` / `deactivate`, `A -> B ++`, `B --> A --` | identiques / `A->>+B`, `B-->>-A` |
 | `par` … `else` | `par` … `and` |
 | `group [libellé]` | `critical libellé` (le libellé est conservé — `rect` n'en affiche pas) |
 | `note … end note` (multiligne) | une ligne, jointe par `<br/>` |
 | `' commentaire` | `%% commentaire` |
 | `autonumber [début [pas]]`, `title …` | identiques |
 
-Non converti (avertissement) : `activate` / `deactivate`,
-séparateurs `== … ==`, délais `...`, `|||`, `ref over`, `box`,
-`skinparam`, préprocesseur `!…`, couleurs, `create` / `destroy`,
-`header` / `footer` / `legend`.
+Non converti (avertissement) : délais `...`, `|||`, `ref over`,
+`box`, `skinparam`, préprocesseur `!…`, couleurs, `create` /
+`destroy`, `header` / `footer` / `legend`, `autoactivate` ; un
+`return` sans barre ouverte. Un `return` dont la barre n'a pas
+d'appelant connu (`activate` sans message reçu juste avant) ferme la
+barre, avec un avertissement.
 
 ## Export PlantUML — correspondances
 
@@ -333,6 +342,7 @@ ici.
 | Mermaid | PlantUML |
 |---|---|
 | `participant A as Nom` / `actor` | `participant "Nom" as A` / `actor` — tous déclarés, dans l'ordre |
+| `participant A@{ "type" : "database" }` (et les cinq autres types) | `database A` (`boundary`, `control`, `entity`, `collections`, `queue`) |
 | `->>` / `-->>` | `->` / `-->` |
 | `-)` / `--)` | `->>` / `-->>` |
 | `-x` / `--x` | `->x` / `-->x` |
@@ -342,10 +352,11 @@ ici.
 | `critical`/`option` | `critical`/`else` |
 | `rect` | `group` (relu `critical` à l'import : **perte**) |
 | `Note left of` / `right of` / `over A,B` | `note left of` / `right of` / `over A, B` |
+| `Note over A,B: == Titre ==` | `== Titre ==` (séparateur) |
 | `<br/>` | `\n` |
 | `autonumber [début [pas]]`, `title` | identiques |
 | `%% @id` | `' @id` |
-| `A->>+B` / `B-->>-A` (activation) | `A -> B ++` / `B --> A --` |
+| `A->>+B` / `B-->>-A` (activation) | `A -> B ++` / `B --> A --` (un `return` importé revient sous cette forme, équivalente) |
 | `activate` / `deactivate` | identiques (deux changements d'activation d'un participant sur le même message sont fusionnés : PlantUML les refuse) |
 | ligne non reconnue | `' [non converti] …` |
 

@@ -1,0 +1,26 @@
+sequenceDiagram
+  actor U as Utilisateur
+  participant F@{ "type" : "boundary" } as Formulaire
+  participant C@{ "type" : "control" } as Contrôleur
+  participant E@{ "type" : "entity" } as Commande
+  participant B@{ "type" : "database" } as Base
+  participant L@{ "type" : "collections" } as Lignes
+  participant Q@{ "type" : "queue" } as File
+  %% @n-sep1
+  Note over U,Q: == Saisie ==
+  %% @m-saisie
+  U->>+F: valider
+  %% @m-ctrl
+  F->>+C: contrôler
+  %% @m-ret1
+  C-->>-F: conforme
+  %% @m-ret2
+  F-->>-U: enregistré
+  %% @n-sep2
+  Note over U,Q: == Publication ==
+  %% @m-pub
+  C-)Q: publier
+  %% @m-lire
+  E->>B: lire
+  %% @m-lignes
+  B->>L: lignes
