@@ -38,7 +38,8 @@ import type {
   MessageNode,
   NoteNode,
   ParticipantNode,
-  ParseSuccess
+  ParseSuccess,
+  RawNode
 } from './parse.ts';
 import { parseSequence } from './parse.ts';
 
@@ -1019,8 +1020,15 @@ export class SequenceDocument {
       other.container[other.index] = node;
     } else if (plan.kind === 'enter') {
       const block = this.#index.get(plan.refId) as BlockNode;
-      location.container.splice(location.index, 1);
       const branch = block.branches[plan.branchIndex as number];
+      // l'élément prend le niveau de ses nouveaux voisins (à défaut :
+      // un niveau sous l'en-tête de la branche)
+      const movable = branch.children.filter(SequenceDocument.#isMovable);
+      const neighbour = direction === -1 ? movable.at(-1) : movable[0];
+      this.#reindent([ node ], neighbour === undefined
+        ? branch.indent + this.#indentUnit()
+        : this.#indentOf(neighbour));
+      location.container.splice(location.index, 1);
       if (direction === -1) {
         branch.children.push(node);
       } else {
@@ -1036,8 +1044,11 @@ export class SequenceDocument {
         branch.children.unshift(node);
       }
     } else {
-      // sortie du bloc parent : juste au-dessus ou au-dessous
+      // sortie du bloc parent : juste au-dessus ou au-dessous, au
+      // niveau de son en-tête
       const blockLocation = this.#locate(plan.refId) as CstLocation;
+      this.#reindent([ node ], this.#indentOf(
+        blockLocation.container[blockLocation.index] as BlockNode));
       location.container.splice(location.index, 1);
       blockLocation.container.splice(
         blockLocation.index + (direction === -1 ? 0 : 1), 0, node);
@@ -1108,13 +1119,14 @@ export class SequenceDocument {
         'SELECTION_NOT_CONTIGUOUS',
         'la sélection doit être continue et de même niveau');
     }
+    const unit = this.#indentUnit();
     const children = span.container
       .splice(span.start, span.end - span.start + 1);
     const first = children.find(SequenceDocument.#isMovable) as
       MessageNode | NoteNode | BlockNode;
-    const indent = first.kind === 'block'
-      ? first.branches[0].indent
-      : first.indent;
+    const indent = this.#indentOf(first);
+    // le contenu encadré descend d'un niveau sous l'en-tête
+    this.#reindent(children, indent + unit);
     const seen = this.#modelIds();
     const id = generateId('block', seen,
       `wrap:${ type }:${ ids.join(',') }`);
@@ -1148,6 +1160,10 @@ export class SequenceDocument {
         'UNKNOWN_ID', `bloc inconnu : « ${ blockId } »`, { id: blockId });
     }
     const location = this.#locate(blockId) as CstLocation;
+    // le contenu remonte d'un niveau : au niveau de l'en-tête retiré
+    for (const branch of node.branches) {
+      this.#reindent(branch.children, node.branches[0].indent);
+    }
     const content = node.branches
       .flatMap((branch) => branch.children);
     location.container.splice(location.index, 1, ...content);
@@ -1527,6 +1543,94 @@ export class SequenceDocument {
     return node.kind === 'block'
       ? node.branches[0].indent
       : node.indent;
+  }
+
+  /** Unité d'indentation du fichier : écart entre un en-tête de bloc
+   * et ses enfants ; à défaut, l'indentation du corps (2 espaces si
+   * le corps n'est pas indenté). */
+  #indentUnit(): string {
+    const found: { unit?: string } = {};
+    this.#walk(this.#nodes, (node) => {
+      if (found.unit !== undefined || node.kind !== 'block') {
+        return;
+      }
+      for (const branch of node.branches) {
+        const child = branch.children.find(SequenceDocument.#isMovable);
+        if (child === undefined) {
+          continue;
+        }
+        const indent = this.#indentOf(child);
+        if (indent.length > branch.indent.length
+          && indent.startsWith(branch.indent)) {
+          found.unit = indent.slice(branch.indent.length);
+          return;
+        }
+      }
+    });
+    if (found.unit !== undefined) {
+      return found.unit;
+    }
+    const body = this.#bodyIndent();
+    return body === '' ? '  ' : body;
+  }
+
+  /**
+   * Change le niveau d'indentation de `nodes` et de tout leur contenu
+   * (lignes « %% @id », en-têtes, branches et « end » des blocs,
+   * commentaires) : le préfixe d'indentation du premier élément
+   * devient `target`. Les lignes vides, et celles qui ne commencent
+   * pas par ce préfixe, ne changent pas.
+   */
+  #reindent(nodes: CstNode[], target: string): void {
+    const first = nodes.find(SequenceDocument.#isMovable);
+    const comment = nodes.find((node): node is RawNode =>
+      node.kind === 'raw' && node.raw.trim() !== '');
+    const from = first !== undefined
+      ? this.#indentOf(first)
+      : /^\s*/.exec(comment?.raw ?? '')?.[0] ?? '';
+    if (from === target) {
+      return;
+    }
+    const indent = (value: string): string => (value.startsWith(from)
+      ? target + value.slice(from.length)
+      : value);
+    const line = (value: string): string => (value.trim() === ''
+      ? value
+      : indent(value));
+    const tag = (idTag: IdTag): void => {
+      if (idTag.raw !== null) {
+        idTag.raw = line(idTag.raw);
+      }
+    };
+    const visit = (node: CstNode): void => {
+      switch (node.kind) {
+        case 'raw':
+        case 'autonumber':
+          node.raw = line(node.raw);
+          break;
+        case 'participant':
+          node.raw = line(node.raw);
+          node.indent = indent(node.indent);
+          break;
+        case 'message':
+        case 'note':
+          tag(node.idTag);
+          node.raw = line(node.raw);
+          node.leftRaw = line(node.leftRaw);
+          node.indent = indent(node.indent);
+          break;
+        case 'block':
+          tag(node.idTag);
+          for (const branch of node.branches) {
+            branch.headerRaw = line(branch.headerRaw);
+            branch.indent = indent(branch.indent);
+            branch.children.forEach(visit);
+          }
+          node.endRaw = line(node.endRaw);
+          break;
+      }
+    };
+    nodes.forEach(visit);
   }
 
   /** Insère une note (contrat) ; rend son identifiant. */

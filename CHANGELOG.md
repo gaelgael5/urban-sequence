@@ -4,6 +4,31 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 2.2.1 — 2026-12-18
+
+Correctifs, relevés à la clôture de l'epic « Édition au dessin ».
+Aucun changement de contrat.
+
+- **Indentation du Mermaid réécrit** : quand une édition change le
+  niveau d'un élément, ses lignes prennent l'indentation de leur
+  nouveau niveau, commentaire `%% @id` compris (et, pour un bloc,
+  en-tête, branches, `end` et tout le contenu). Cela vaut pour
+  « Encadrer » (`wrap`), le retrait d'un cadre (`unwrap`) et ▲ ▼
+  (`moveUp` / `moveDown`) quand l'élément entre dans un bloc ou en
+  sort. Jusqu'ici, ces lignes gardaient leur ancienne indentation :
+  le Mermaid restait valide, mais se lisait mal.
+  - L'unité est celle du fichier : l'écart entre un en-tête de bloc
+    et ses enfants. À défaut, c'est l'indentation du corps, ou
+    2 espaces si le corps n'est pas indenté. Les tabulations restent
+    des tabulations.
+  - Les lignes qui ne changent pas de niveau restent identiques,
+    indentation personnelle comprise. Les lignes vides restent vides.
+- **Pastille de lien et numéro automatique** : la pastille d'un
+  message relié à un objet de l'hôte se place désormais du côté du
+  destinataire. Sur un message de droite à gauche (une réponse, par
+  exemple), elle recouvrait le numéro, qui est au départ de la
+  flèche. Les messages de gauche à droite ne changent pas.
+
 ## 2.2.0 — 2026-12-16
 
 Import PlantUML : les phases, les retours et la forme des
