@@ -135,11 +135,15 @@ function messageSvg(message: MessageShape, attrs: string,
   }
 
   if (message.referenceHint !== undefined) {
+    // côté destinataire, au-dessus du trait : le numéro est au départ
+    // de la flèche, la pastille ne le recouvre jamais (droite à gauche
+    // comme gauche à droite)
+    const direction = message.toX >= message.fromX ? 1 : -1;
     parts.push(message.self
       ? referenceMark(message.referenceHint, message.fromX + SELF_LOOP_W + 8,
         message.y + SELF_LOOP_H / 2)
       : referenceMark(message.referenceHint,
-        Math.max(message.fromX, message.toX) - 14, message.y - 9));
+        message.toX - direction * 14, message.y - 9));
   }
   return `<g ${ attrs }>${ parts.join('') }</g>`;
 }
