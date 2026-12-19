@@ -16,6 +16,13 @@
 
 import { decodeEntities } from './text.ts';
 import { generateId, ID_COMMENT_RE, type IdKind } from './ids.ts';
+import {
+  BLOCK_OPEN_RE,
+  BRANCH_RE,
+  matchMessage,
+  matchNote,
+  matchParticipant
+} from './lines.ts';
 
 export type ArrowToken =
   | '->' | '-->' | '->>' | '-->>' | '-x' | '--x' | '-)' | '--)';
@@ -147,22 +154,6 @@ const COMMENT_RE = /^\s*%%/;
 const END_RE = /^\s*end\s*$/;
 const BOX_RE = /^\s*box(\s|$)/i;
 const AUTONUMBER_RE = /^(\s*)autonumber(?:\s+(\d+)(?:\s+(\d+))?)?\s*$/;
-// configuration Mermaid 11 facultative après l'alias :
-// participant A@{ "type" : "database" } as Nom
-const PARTICIPANT_RE =
-  /^(\s*)(participant|actor)\s+(.+?)(@\{[^}]*\})?(?:\s+as\s+(.+?))?\s*$/;
-// [^\r]* : en JS « . » ne matche pas \r — un fichier CRLF doit
-// classer ses messages et notes comme un fichier LF (libellé sans \r)
-const NOTE_RE =
-  /^((\s*)[Nn]ote\s+(left of|right of|over)\s+(.+?))\s*:\s?([^\r]*)\r?$/i;
-const BLOCK_OPEN_RE =
-  /^(\s*)(alt|opt|loop|par|critical|break|rect)(?:\s+(.*?))?\s*$/;
-const BRANCH_RE = /^(\s*)(else|and|option)(?:\s+(.*?))?\s*$/;
-// la partie gauche (groupe 1) s'arrête avant le premier « : » qui
-// suit la cible — l'ordre des flèches va du plus long au plus court
-const MESSAGE_RE =
-  /^((\s*)(.+?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+-]?)\s*(.+?))\s*:\s?([^\r]*)\r?$/;
-
 /** Bloc parent exigé par chaque mot-clé de branche. */
 const BRANCH_PARENT: Record<BranchKeyword, BlockKeyword> = {
   else: 'alt',
@@ -381,37 +372,43 @@ export function parseSequence(text: string): ParseResult {
       continue;
     }
 
-    if ((m = raw.match(PARTICIPANT_RE)) !== null) {
+    const participant = matchParticipant(raw);
+    if (participant !== null) {
       flushPendingId();
       current().push({
         kind: 'participant',
         raw,
-        indent: m[1],
-        keyword: m[2] as 'participant' | 'actor',
-        alias: m[3],
-        ...(m[4] === undefined ? {} : { config: m[4] }),
-        label: m[5] === undefined ? m[3] : decodeEntities(m[5]),
-        hasAs: m[5] !== undefined,
+        indent: participant.indent,
+        keyword: participant.keyword,
+        alias: participant.alias,
+        ...(participant.config === undefined
+          ? {}
+          : { config: participant.config }),
+        label: participant.label === undefined
+          ? participant.alias
+          : decodeEntities(participant.label),
+        hasAs: participant.label !== undefined,
         dirty: false
       });
       continue;
     }
 
-    if ((m = raw.match(NOTE_RE)) !== null) {
-      const position = m[3].toLowerCase() === 'over'
+    const note = matchNote(raw);
+    if (note !== null) {
+      const position = note.position.toLowerCase() === 'over'
         ? 'over' as const
-        : (m[3].toLowerCase().startsWith('left')
+        : (note.position.toLowerCase().startsWith('left')
           ? 'left' as const
           : 'right' as const);
       current().push({
         kind: 'note',
         raw,
-        leftRaw: m[1],
-        indent: m[2],
+        leftRaw: note.left,
+        indent: note.indent,
         idTag: takeIdTag(ID_KIND.note, lineNo, raw),
         position,
-        participants: m[4].split(',').map((p) => p.trim()),
-        text: decodeEntities(m[5]),
+        participants: note.participants.split(',').map((p) => p.trim()),
+        text: decodeEntities(note.text),
         dirty: false
       });
       continue;
@@ -419,19 +416,20 @@ export function parseSequence(text: string): ParseResult {
 
     // garde : « A<<->>B » (bidirectionnel, hors contrat) ne doit pas
     // devenir un message d'un participant « A<< » — ligne inconnue
-    if ((m = raw.match(MESSAGE_RE)) !== null
-      && !/[<>]/.test(m[3]) && !/[<>]/.test(m[6])) {
+    const message = matchMessage(raw);
+    if (message !== null
+      && !/[<>]/.test(message.source) && !/[<>]/.test(message.target)) {
       current().push({
         kind: 'message',
         raw,
-        leftRaw: m[1],
-        indent: m[2],
+        leftRaw: message.left,
+        indent: message.indent,
         idTag: takeIdTag(ID_KIND.message, lineNo, raw),
-        from: m[3],
-        arrow: m[4] as ArrowToken,
-        activation: m[5],
-        to: m[6],
-        label: decodeEntities(m[7]),
+        from: message.source,
+        arrow: message.arrow as ArrowToken,
+        activation: message.activation,
+        to: message.target,
+        label: decodeEntities(message.label),
         dirty: false
       });
       continue;

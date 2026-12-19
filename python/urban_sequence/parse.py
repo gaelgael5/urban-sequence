@@ -25,7 +25,7 @@ régénéré pour la seconde occurrence, comme côté TypeScript.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, NamedTuple
 
 __all__ = ["UrbanSequenceError", "parse"]
 
@@ -47,23 +47,224 @@ _ID_COMMENT_RE = re.compile(r"^(\s*)%%\s*@(\S+)\s*$")
 _END_RE = re.compile(r"^\s*end\s*$")
 _BOX_RE = re.compile(r"^\s*box(\s|$)", re.IGNORECASE)
 _AUTONUMBER_RE = re.compile(r"^(\s*)autonumber(?:\s+(\d+)(?:\s+(\d+))?)?\s*$")
-# configuration Mermaid 11 facultative après l'alias (aligné sur
-# parse.ts) : participant A@{ "type" : "database" } as Nom
-_PARTICIPANT_RE = re.compile(
-    r"^(\s*)(participant|actor)\s+(.+?)(@\{[^}]*\})?(?:\s+as\s+(.+?))?\s*$")
-# [^\r]* : aligné sur parse.ts — en JS « . » ne matche pas \r, un
-# fichier CRLF classe donc ses messages et notes comme un fichier LF
-_NOTE_RE = re.compile(
-    r"^((\s*)note\s+(left of|right of|over)\s+(.+?))\s*:\s?([^\r]*)\r?$",
-    re.IGNORECASE)
 _BLOCK_OPEN_RE = re.compile(
-    r"^(\s*)(alt|opt|loop|par|critical|break|rect)(?:\s+(.*?))?\s*$")
-_BRANCH_RE = re.compile(r"^(\s*)(else|and|option)(?:\s+(.*?))?\s*$")
-# la partie gauche s'arrête avant le premier « : » qui suit la cible —
+    r"^(\s*)(alt|opt|loop|par|critical|break|rect)"
+    r"(?:\s+((?:\S(?:.*\S)?)?))?\s*$")
+_BRANCH_RE = re.compile(
+    r"^(\s*)(else|and|option)(?:\s+((?:\S(?:.*\S)?)?))?\s*$")
+
+# Participants, notes et messages se lisent en temps linéaire (aligné
+# sur parse.ts). Leur grammaire reste celle des anciennes expressions,
+# gardées comme référence dans python/tests/test_parse_linear.py :
+#   participant  ^(\s*)(participant|actor)\s+(.+?)(@\{[^}]*\})?
+#                (?:\s+as\s+(.+?))?\s*$
+#   note         ^((\s*)note\s+(left of|right of|over)\s+(.+?))
+#                \s*:\s?([^\r]*)\r?$   (casse indifférente)
+#   message      ^((\s*)(.+?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))
+#                \s*([+-]?)\s*(.+?))\s*:\s?([^\r]*)\r?$
+# Un moteur à retour arrière y essayait toutes les façons de répartir
+# une longue suite de blancs entre ces groupes : une ligne piégée
+# bloquait la lecture plusieurs minutes. Les fonctions ci-dessous
+# rendent les mêmes groupes, dans le même ordre, en un seul passage.
+_SPACES_RE = re.compile(r"\s*")
+_PARTICIPANT_HEAD_RE = re.compile(r"(\s*)(participant|actor)(\s+)")
+_NOTE_HEAD_RE = re.compile(
+    r"(\s*)note\s+(left of|right of|over)(\s+)", re.IGNORECASE)
 # l'ordre des flèches va du plus long au plus court (cf. parse.ts)
-_MESSAGE_RE = re.compile(
-    r"^((\s*)(.+?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+-]?)\s*(.+?))"
-    r"\s*:\s?([^\r]*)\r?$")
+_ARROW_RE = re.compile(r"-->>|->>|-->|->|--x|-x|--\)|-\)")
+_SPACE_OR_AT_RE = re.compile(r"[\s@]")
+
+
+class _ParticipantLine(NamedTuple):
+    indent: str
+    keyword: str
+    alias: str
+    config: str | None
+    label: str | None
+
+
+class _NoteLine(NamedTuple):
+    left: str
+    indent: str
+    position: str
+    participants: str
+    text: str
+
+
+class _MessageLine(NamedTuple):
+    left: str
+    indent: str
+    source: str
+    arrow: str
+    activation: str
+    target: str
+    label: str
+
+
+def _skip_spaces(raw: str, start: int) -> int:
+    """Premier index à partir de ``start`` qui n'est pas un blanc."""
+    found = _SPACES_RE.match(raw, start)
+    assert found is not None  # \s* trouve toujours
+    return found.end()
+
+
+def _spaces_before(raw: str, end: int) -> int:
+    """Début de la suite de blancs qui finit juste avant ``end``."""
+    return len(raw[:end].rstrip())
+
+
+class _Colons:
+    r"""Les « : » qui peuvent ouvrir le texte d'une note ou d'un message.
+
+    Le texte (``\s?([^\r]*)\r?$``) ne contient pas de ``\r``, sauf un
+    ``\r`` final : un « : » ne convient que s'il suit le dernier ``\r``
+    qui n'est pas en fin de ligne, ou s'il le précède juste (``\s?``
+    prend alors ce ``\r``). Aligné sur parse.ts : un fichier CRLF
+    classe ses messages et notes comme un fichier LF.
+    """
+
+    def __init__(self, raw: str) -> None:
+        self.cr = raw.rfind("\r", 0, max(len(raw) - 1, 0))
+        last = raw.rfind(":")
+        if last > self.cr:
+            self.last = last
+        elif self.cr >= 1 and raw[self.cr - 1] == ":":
+            self.last = self.cr - 1
+        else:
+            self.last = -1
+
+    def first_from(self, raw: str, start: int) -> int:
+        if self.cr - 1 >= max(start, 0) and raw[self.cr - 1] == ":":
+            return self.cr - 1
+        return raw.find(":", max(start, self.cr + 1))
+
+
+def _text_after(raw: str, colon: int) -> str:
+    r"""``\s?([^\r]*)\r?$`` après le « : » choisi."""
+    start = colon + 1
+    if start < len(raw) and raw[start].isspace():
+        start += 1
+    end = len(raw) - 1 if raw.endswith("\r") else len(raw)
+    return raw[start:end]
+
+
+def _match_note(raw: str) -> _NoteLine | None:
+    head = _NOTE_HEAD_RE.match(raw)
+    if head is None:
+        return None
+    colons = _Colons(raw)
+    start = head.end()
+    if colons.last > start:
+        # (.+?) s'arrête aux blancs qui précèdent le premier « : » utile
+        colon = colons.first_from(raw, start + 1)
+        end = max(start + 1, _spaces_before(raw, colon))
+    elif colons.last == start and len(head.group(3)) >= 2:
+        # le « : » suit les blancs : (.+?) prend le dernier de ces blancs
+        start -= 1
+        colon = end = colons.last
+    else:
+        return None
+    return _NoteLine(raw[:end], head.group(1), head.group(2),
+                     raw[start:end], _text_after(raw, colon))
+
+
+def _match_message(raw: str) -> _MessageLine | None:
+    colons = _Colons(raw)
+    if colons.last < 0:
+        return None
+    indent = _skip_spaces(raw, 0)
+    # la première flèche qui laisse au moins un caractère de cible
+    # avant le dernier « : » utile
+    arrow = _ARROW_RE.search(raw, indent + 1, colons.last - 1)
+    if arrow is not None:
+        source = indent
+        source_end = max(indent + 1, _spaces_before(raw, arrow.start()))
+    else:
+        # pas de source : (\s*) rend son dernier blanc à (.+?)
+        arrow = (_ARROW_RE.match(raw, indent, colons.last - 1)
+                 if indent >= 1 else None)
+        if arrow is None:
+            return None
+        source = indent - 1
+        source_end = indent
+    after = _skip_spaces(raw, arrow.end())
+    sign = raw[after] if after < len(raw) and raw[after] in "+-" else ""
+    target = _skip_spaces(raw, after + 1) if sign else after
+    # pas de cible avant le « : » : (.+?) reprend le blanc ou le signe
+    # qui le précède
+    target = min(target, colons.last - 1)
+    activation = sign if target > after else ""
+    colon = colons.first_from(raw, target + 1)
+    end = max(target + 1, _spaces_before(raw, colon))
+    return _MessageLine(raw[:end], raw[:source], raw[source:source_end],
+                        arrow.group(), activation, raw[target:end],
+                        _text_after(raw, colon))
+
+
+def _label_after_as(raw: str, at: int, last: int) -> str | None:
+    """Le libellé si ``as`` suivi d'un blanc et d'au moins un caractère
+    commence en ``at`` ; ``last`` est la fin du dernier non-blanc."""
+    if (not raw.startswith("as", at) or at + 3 >= len(raw)
+            or not raw[at + 2].isspace()):
+        return None
+    label = _skip_spaces(raw, at + 2)
+    # que des blancs après « as » : (.+?) prend le dernier
+    return raw[label:last] if label < last else raw[-1]
+
+
+def _match_participant(raw: str) -> _ParticipantLine | None:
+    head = _PARTICIPANT_HEAD_RE.match(raw)
+    if head is None:
+        return None
+    indent, keyword = head.group(1), head.group(2)
+    alias = head.end()
+    if alias == len(raw):
+        # que des blancs après le mot-clé : (.+?) prend le dernier
+        if len(head.group(3)) < 2:
+            return None
+        return _ParticipantLine(indent, keyword, raw[-1], None, None)
+    last = len(raw.rstrip())
+    # l'alias (au moins un caractère) s'arrête au premier endroit d'où
+    # la suite se lit : « @{…} » puis « as … » ou des blancs, une suite
+    # de blancs puis « as … », ou les blancs de fin
+    closing = -2  # -2 : pas encore cherchée, -1 : aucune
+    after_config: dict[int, tuple[bool, str | None]] = {}
+    pos = alias + 1
+    while pos < last:
+        stop = _SPACE_OR_AT_RE.search(raw, pos, last)
+        if stop is None:
+            break
+        pos = stop.start()
+        if raw[pos] != "@":
+            run_end = _skip_spaces(raw, pos)
+            label = _label_after_as(raw, run_end, last)
+            if label is not None:
+                return _ParticipantLine(indent, keyword, raw[alias:pos],
+                                        None, label)
+            pos = run_end
+            continue
+        if pos + 1 < len(raw) and raw[pos + 1] == "{":
+            if closing == -2 or 0 <= closing < pos + 2:
+                closing = raw.find("}", pos + 2)
+            if closing >= 0:
+                if closing not in after_config:
+                    after = closing + 1
+                    if after == last:
+                        after_config[closing] = (True, None)
+                    elif raw[after].isspace():
+                        label = _label_after_as(
+                            raw, _skip_spaces(raw, after), last)
+                        after_config[closing] = (label is not None, label)
+                    else:
+                        after_config[closing] = (False, None)
+                fits, label = after_config[closing]
+                if fits:
+                    return _ParticipantLine(indent, keyword,
+                                            raw[alias:pos],
+                                            raw[pos:closing + 1], label)
+        pos += 1
+    return _ParticipantLine(indent, keyword, raw[alias:last], None, None)
+
 
 _BRANCH_PARENT = {"else": "alt", "and": "par", "option": "critical"}
 
@@ -306,23 +507,23 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
                 }
             continue
 
-        match = _PARTICIPANT_RE.match(raw)
-        if match is not None:
+        participant = _match_participant(raw)
+        if participant is not None:
             flush_pending()
             current().append({
                 "kind": "participant",
-                "alias": match.group(3),
-                "label": (_decode_entities(match.group(5))
-                          if match.group(5) is not None
-                          else match.group(3)),
-                "type": "actor" if match.group(2) == "actor"
+                "alias": participant.alias,
+                "label": (_decode_entities(participant.label)
+                          if participant.label is not None
+                          else participant.alias),
+                "type": "actor" if participant.keyword == "actor"
                 else "participant",
             })
             continue
 
-        match = _NOTE_RE.match(raw)
-        if match is not None:
-            position_raw = match.group(3).lower()
+        note = _match_note(raw)
+        if note is not None:
+            position_raw = note.position.lower()
             if position_raw == "over":
                 position = "over"
             elif position_raw.startswith("left"):
@@ -334,22 +535,22 @@ def parse(mermaid: str, extend: dict | None = None) -> dict:
                 "id": take_id("note", line_no, raw),
                 "position": position,
                 "participants": [part.strip()
-                                 for part in match.group(4).split(",")],
-                "text": _decode_entities(match.group(5)),
+                                 for part in note.participants.split(",")],
+                "text": _decode_entities(note.text),
             })
             continue
 
-        match = _MESSAGE_RE.match(raw)
-        if (match is not None
-                and not re.search(r"[<>]", match.group(3))
-                and not re.search(r"[<>]", match.group(6))):
+        message = _match_message(raw)
+        if (message is not None
+                and not re.search(r"[<>]", message.source)
+                and not re.search(r"[<>]", message.target)):
             current().append({
                 "kind": "message",
                 "id": take_id("message", line_no, raw),
-                "from": match.group(3),
-                "to": match.group(6),
-                "arrow": _ARROW_KIND[match.group(4)],
-                "label": _decode_entities(match.group(7)),
+                "from": message.source,
+                "to": message.target,
+                "arrow": _ARROW_KIND[message.arrow],
+                "label": _decode_entities(message.label),
             })
             continue
 

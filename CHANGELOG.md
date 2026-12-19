@@ -4,6 +4,33 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 2.2.2 — 2026-12-19
+
+Correctif de sécurité : une ligne piégée ne bloque plus la lecture.
+Aucun changement de contrat.
+
+- **Lecture en temps linéaire** : les lignes de message, de note,
+  de déclaration de participant et d'en-tête de bloc ou de branche
+  se lisent en un seul passage, côté navigateur (`parseSequence`)
+  comme côté Python (`urban_sequence.parse`). Jusqu'ici, une longue
+  suite de blancs dans l'une de ces lignes (par exemple `A -> `,
+  quelques milliers de blancs, puis `B`) bloquait la lecture
+  plusieurs minutes. Un hôte qui lit des diagrammes venus d'ailleurs
+  pouvait ainsi être bloqué par un seul fichier. 200 000 blancs se
+  lisent maintenant en moins d'une seconde.
+  - La grammaire ne change pas. Les anciennes expressions restent
+    dans les tests comme référence (`test/browser/parse-linear.spec.js`,
+    `python/tests/test_parse_linear.py`). La nouvelle lecture rend les
+    mêmes groupes qu'elles sur toutes les lignes courtes d'un alphabet
+    piégeux et sur des lignes tirées au hasard.
+  - Un seul écart, côté TypeScript : une ligne qui contient `\r`,
+    U+2028 ou U+2029 ailleurs qu'à la fin se lit désormais comme en
+    Python, où ce sont des caractères ordinaires. Avant, les deux
+    parseurs pouvaient classer une telle ligne différemment. L'écart
+    touche aussi une déclaration sans nom dans un fichier CRLF
+    (`participant ` ou `participant A as ` seuls sur leur ligne) :
+    elle se lit maintenant comme en Python.
+
 ## 2.2.1 — 2026-12-18
 
 Correctifs, relevés à la clôture de l'epic « Édition au dessin ».
