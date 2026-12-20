@@ -4,6 +4,38 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 2.2.3 — 2026-12-20
+
+Correctif de sécurité : un fichier PlantUML piégé ne bloque plus
+l'import. Aucun changement de contrat.
+
+- **Import PlantUML en temps linéaire** (`fromPlantUml`) : les
+  lignes de message, de note, d'ouverture de bloc, de séparateur et
+  de titre se lisent en un seul passage. Jusqu'ici, une longue suite
+  de blancs, de tirets ou de flèches dans l'une de ces lignes (par
+  exemple `a -> b`, quelques milliers de blancs, puis `!`) bloquait
+  la conversion plusieurs minutes. Un hôte qui convertit des fichiers
+  venus d'ailleurs, à l'affichage d'un dépôt par exemple, pouvait
+  ainsi être bloqué par un seul fichier. Une ligne de 200 000
+  caractères se convertit maintenant en moins d'une seconde.
+  - La grammaire ne change pas. Les anciennes expressions restent
+    dans les tests comme référence
+    (`test/browser/plantuml-linear.spec.js`). La nouvelle lecture
+    rend les mêmes groupes qu'elles sur toutes les lignes courtes
+    d'un alphabet piégeux et sur des lignes tirées au hasard.
+- **Gros fichiers** : trois coûts qui croissaient avec le carré du
+  nombre de lignes sont devenus linéaires — les noms entre
+  guillemets jamais déclarés, des barres d'activation fermées dans
+  l'ordre où elles ont été ouvertes, et les participants implicites
+  d'un fichier qui contient un séparateur (qui pouvait aussi faire
+  échouer la conversion faute de pile). 100 000 lignes se
+  convertissent en quelques secondes au plus.
+- **Indentation plafonnée** : au-delà de 32 blocs imbriqués,
+  l'indentation du Mermaid produit n'augmente plus. Sans plafond,
+  quelques milliers de blocs imbriqués dans un petit fichier
+  donnaient des centaines de millions de blancs. Mermaid ne lit pas
+  l'indentation : le diagramme ne change pas.
+
 ## 2.2.2 — 2026-12-19
 
 Correctif de sécurité : une ligne piégée ne bloque plus la lecture.
