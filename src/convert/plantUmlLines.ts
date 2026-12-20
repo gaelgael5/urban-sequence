@@ -230,9 +230,19 @@ interface Ending {
   label: string | undefined;
 }
 
-function isNameChar(char: string | undefined): boolean {
-  return char !== undefined && char !== '"' && char !== ':'
-    && !SPACE_RE.test(char);
+/** Codes ASCII qui arrêtent un nom nu : blancs, guillemet, « : ». */
+const NAME_STOPS = new Uint8Array(128);
+for (const char of ' \t\n\v\f\r":') {
+  NAME_STOPS[char.charCodeAt(0)] = 1;
+}
+
+/** Le caractère en `index` peut-il être dans un nom nu ([^\s":]) ? */
+function isNameAt(text: string, index: number): boolean {
+  const code = text.charCodeAt(index);
+  if (code < 128) {
+    return NAME_STOPS[code] === 0;
+  }
+  return index < text.length && !SPACE_RE.test(text[index]);
 }
 
 /**
@@ -256,11 +266,13 @@ export function matchPlantUmlMessage(text: string): PlantUmlMessage | null {
   if (length === 0) {
     return null;
   }
-  // fin de la suite de caractères de nom qui contient chaque index
-  const runEnd = new Int32Array(length + 1);
+  // fin de la suite de caractères de nom qui contient chaque index (un
+  // tableau ordinaire : allouer un tableau typé par ligne coûtait plus
+  // que toute la lecture)
+  const runEnd: number[] = new Array<number>(length + 1);
   runEnd[length] = length;
   for (let i = length - 1; i >= 0; i--) {
-    runEnd[i] = isNameChar(text[i]) ? runEnd[i + 1] : i;
+    runEnd[i] = isNameAt(text, i) ? runEnd[i + 1] : i;
   }
   const lastEnd = lastLineEnd(text);
 
@@ -346,7 +358,7 @@ export function matchPlantUmlMessage(text: string): PlantUmlMessage | null {
       if (close > start + 1 && ending(close + 1) !== null) {
         found = withEnding(signsEnd, start, close + 1);
       }
-    } else if (isNameChar(text[start])) {
+    } else if (isNameAt(text, start)) {
       const end = bareTargetEnd(start);
       if (end !== -1) {
         found = withEnding(signsEnd, start, end);
@@ -398,7 +410,7 @@ export function matchPlantUmlMessage(text: string): PlantUmlMessage | null {
     return close > 1 ? tryArrows(close + 1, skipSpaces(text, close + 1))
       : null;
   }
-  if (!isNameChar(text[0])) {
+  if (!isNameAt(text, 0)) {
     return null;
   }
   const sourceEnd = runEnd[0];
