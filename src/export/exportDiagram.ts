@@ -24,6 +24,7 @@ import {
   type RenderModel,
   type RenderRow
 } from '../model/document.ts';
+import { excerpt } from '../model/excerpt.ts';
 import { normalizeExtend } from '../model/extend.ts';
 import { parseSequence } from '../model/parse.ts';
 import { prepareIcons, type PreparedIcon } from '../render/icons.ts';
@@ -293,8 +294,8 @@ export async function runExport(source: ExportSource, request: unknown,
       content = report.text;
       for (const id of report.removedConfigs) {
         warnings.push({ code: 'EXPORT_PARTICIPANT_CONFIG_REMOVED',
-          message: `configuration Mermaid 11 de « ${ id } » retirée `
-            + '(inconnue de Mermaid 10) : boîte ordinaire', itemId: id });
+          message: `configuration Mermaid 11 de « ${ excerpt(id) } » `
+            + 'retirée (inconnue de Mermaid 10) : boîte ordinaire', itemId: id });
       }
       if (report.removedConfigs.length > 0) {
         skipped.participantConfig = report.removedConfigs.length;
@@ -305,8 +306,8 @@ export async function runExport(source: ExportSource, request: unknown,
           iconsKept++;
         } else {
           warnings.push({ code: 'EXPORT_ICON_SKIPPED',
-            message: `icône « ${ icon } » de « ${ id } » : pas `
-              + `d'équivalent en Mermaid ${ version }`, itemId: id });
+            message: `icône « ${ excerpt(icon) } » de « ${ excerpt(id) } » : `
+              + `pas d'équivalent en Mermaid ${ version }`, itemId: id });
         }
       }
       if (iconsKept > 0) {
@@ -333,13 +334,15 @@ export async function runExport(source: ExportSource, request: unknown,
       }
       for (const text of report.skippedLines) {
         warnings.push({ code: 'EXPORT_LINE_SKIPPED',
-          message: `ligne non convertie, gardée en commentaire : « ${ text } »` });
+          message: 'ligne non convertie, gardée en commentaire : '
+            + `« ${ excerpt(text) } »` });
       }
       move(exported, 'line', 'line', report.skippedLines.length, skipped);
       for (const { id, icon } of icons) {
         warnings.push({ code: 'EXPORT_ICON_SKIPPED',
-          message: `icône « ${ icon } » de « ${ id } » : pas d'équivalent `
-            + 'en PlantUML (gardée en commentaire)', itemId: id });
+          message: `icône « ${ excerpt(icon) } » de « ${ excerpt(id) } » : `
+            + "pas d'équivalent en PlantUML (gardée en commentaire)",
+          itemId: id });
       }
       if (icons.length > 0) {
         skipped.icon = icons.length;

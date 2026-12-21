@@ -27,6 +27,7 @@ import type {
   SequenceSource
 } from '../contract/types.ts';
 import { UrbanSequenceError } from '../errors.ts';
+import { excerpt } from './excerpt.ts';
 import { cloneExtend, mergeEntry } from './extend.ts';
 import { generateId, ID_COMMENT_RE } from './ids.ts';
 import type {
@@ -678,7 +679,8 @@ export class SequenceDocument {
       .map((id) => ({
         code: 'ORPHAN_ITEM' as const,
         id,
-        message: `entrée d'annexe sans item correspondant : « ${ id } »`
+        message: 'entrée d\'annexe sans item correspondant : '
+          + `« ${ excerpt(id) } »`
       }));
   }
 
