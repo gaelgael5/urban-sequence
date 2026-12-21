@@ -4,6 +4,26 @@ Politique de version : semver, sur la surface décrite par
 [`docs/contrat.yaml`](docs/contrat.yaml) — une rupture de ce contrat
 impose une version majeure et est annoncée ici.
 
+## 2.2.4 — 2026-12-21
+
+Correctif : un avertissement ne cite plus qu'un extrait borné du
+fichier. Aucun changement de contrat.
+
+- **Citation bornée dans les messages** : un avertissement qui cite un
+  texte venu du fichier (ligne PlantUML non reconnue, activation ou
+  attributs ignorés, ligne gardée en commentaire à l'export,
+  identifiant ou icône d'un participant…) n'en garde plus que les 120
+  premiers caractères, suivis de « … » quand le texte a été coupé. Une
+  ligne de 200 000 caractères sans espace donnait jusqu'ici un message
+  aussi long, illisible, qui élargissait la page de l'hôte qui
+  l'affiche.
+  - Un texte plus court que la borne donne exactement le même message
+    qu'avant ; la coupe ne sépare jamais un caractère hors du plan de
+    base (emoji).
+  - Seul le message est coupé : à l'export PlantUML, la ligne gardée
+    en commentaire reste entière dans le fichier produit.
+  - Codes et forme des avertissements inchangés.
+
 ## 2.2.3 — 2026-12-20
 
 Correctif de sécurité : un fichier PlantUML piégé ne bloque plus

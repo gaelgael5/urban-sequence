@@ -1,6 +1,6 @@
 {
   "name": "urban-sequence",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "description": "Sequence diagram editor web component (<urban-sequence>), stored as pure Mermaid plus a .extend.yaml annex.",
   "type": "module",
   "license": "MIT",

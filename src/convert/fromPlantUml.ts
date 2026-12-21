@@ -29,6 +29,7 @@
 
 import { UrbanSequenceError } from '../errors.ts';
 import { SequenceDocument } from '../model/document.ts';
+import { excerpt } from '../model/excerpt.ts';
 import { emptyExtend } from '../model/extend.ts';
 import { parseSequence } from '../model/parse.ts';
 import { encodeText } from '../model/text.ts';
@@ -400,7 +401,8 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       const keyword = declaration[1].toLowerCase();
       const extras = (declaration[4] ?? '').trim();
       if (extras !== '') {
-        warn(lineNo, `attributs de déclaration ignorés (${ extras })`);
+        warn(lineNo,
+          `attributs de déclaration ignorés (${ excerpt(extras) })`);
       }
       let display: string;
       let alias: string;
@@ -519,7 +521,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
       if (arrow !== null) {
         if (signs !== '') {
           warn(lineNo,
-            `activation « ${ signs } » sur le message, ignorée`);
+            `activation « ${ excerpt(signs) } » sur le message, ignorée`);
         }
         // raccourcis après la cible : `++` active la cible (`+` Mermaid),
         // `--` désactive l'émetteur (`-`) ; création / destruction : non
@@ -529,7 +531,8 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
         } else if (shortcut === '--') {
           sign = '-';
         } else if (shortcut !== undefined) {
-          warn(lineNo, `raccourci « ${ shortcut } » sur le message, ignoré`);
+          warn(lineNo,
+            `raccourci « ${ excerpt(shortcut) } » sur le message, ignoré`);
         }
         let from = resolve(source);
         let to = resolve(target);
@@ -550,7 +553,7 @@ export function fromPlantUml(text: string): FromPlantUmlResult {
     }
 
     unknownSignals++;
-    warn(lineNo, `construction non reconnue : « ${ trimmed } »`);
+    warn(lineNo, `construction non reconnue : « ${ excerpt(trimmed) } »`);
   }
 
   if (noteBlock !== null) {

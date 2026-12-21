@@ -15,6 +15,7 @@
  */
 
 import { decodeEntities } from './text.ts';
+import { excerpt } from './excerpt.ts';
 import { generateId, ID_COMMENT_RE, type IdKind } from './ids.ts';
 import {
   BLOCK_OPEN_RE,
@@ -251,7 +252,7 @@ export function parseSequence(text: string): ParseResult {
       const id = generateId(kind, seenIds, `dup:${ pending.id }:${ seed }`);
       warnings.push({
         code: 'DUPLICATE_ID',
-        message: `identifiant « ${ pending.id } » en double (ligne `
+        message: `identifiant « ${ excerpt(pending.id) } » en double (ligne `
           + `${ pending.line }) : régénéré en « ${ id } »`,
         id: pending.id,
         line: pending.line
